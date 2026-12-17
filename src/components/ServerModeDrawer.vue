@@ -18,6 +18,7 @@ import {
   X,
 } from 'reicon-vue'
 import AppIcon from './AppIcon.vue'
+import { portraitForId } from '../services/avatars'
 import { clearSyncedServerProjects, syncProjectsWithServer } from '../services/projects'
 import {
   closeServerModeDrawer,
@@ -837,6 +838,7 @@ watch(activeTab, (tab) => {
                         @click="selectPersonaById(m.persona_id)"
                       >
                         <div class="match-top">
+                          <img class="lepis-avatar" :src="portraitForId(m.persona_id, 'student')" alt="" />
                           <strong>{{ m.synthetic_name }}</strong>
                           <span class="match-score">匹配 {{ Math.round(m.match_percentage) }}%</span>
                         </div>
@@ -880,6 +882,7 @@ watch(activeTab, (tab) => {
                         :aria-pressed="selectedPersonaCard?.persona_id === s.persona_id"
                         @click="selectPersonaCard(s)"
                       >
+                        <img class="lepis-avatar" :src="portraitForId(s.persona_id, 'student')" alt="" />
                         {{ s.synthetic_name }}
                       </button>
                     </div>
@@ -897,6 +900,7 @@ watch(activeTab, (tab) => {
                         :aria-pressed="selectedPersonaCard?.persona_id === t.persona_id"
                         @click="selectPersonaCard(t)"
                       >
+                        <img class="lepis-avatar" :src="portraitForId(t.persona_id, 'teacher')" alt="" />
                         {{ t.synthetic_name }}
                       </button>
                     </div>
@@ -911,6 +915,11 @@ watch(activeTab, (tab) => {
                       aria-live="polite"
                     >
                       <div class="lepis-detail-head">
+                        <img
+                          class="lepis-avatar"
+                          :src="portraitForId(selectedPersonaCard.persona_id, selectedPersonaCard.role === 'student' ? 'student' : 'teacher')"
+                          alt=""
+                        />
                         <div>
                           <div class="lepis-detail-title-row">
                             <strong>{{ selectedPersonaCard.synthetic_name }}</strong>
@@ -1566,12 +1575,13 @@ watch(activeTab, (tab) => {
 .match-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
   font-size: 13.5px;
   color: var(--text);
 }
 
 .match-score {
+  margin-left: auto;
   font-weight: 700;
   color: var(--accent);
 }
@@ -1606,12 +1616,25 @@ watch(activeTab, (tab) => {
   color: var(--text-secondary);
 }
 
+.lepis-avatar {
+  width: 34px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.lepis-detail-head .lepis-avatar {
+  width: clamp(58px, 18vw, 84px);
+  border-radius: 16px;
+}
+
 .lepis-chip-btn {
   display: inline-flex;
+  gap: 7px;
   align-items: center;
   justify-content: center;
   width: auto;
-  min-width: 136px;
+  min-width: 0;
   white-space: nowrap;
   flex-shrink: 0;
   border: 1px solid var(--accent-border);

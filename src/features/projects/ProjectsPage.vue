@@ -21,6 +21,7 @@ import {
 } from 'reicon-vue'
 import AppIcon from '../../components/AppIcon.vue'
 import { avatarImage } from '../../services/avatars'
+import { displayRoles, liveDisplayOverrides } from '../../services/roleDisplay'
 import { shareInterview } from '../../services/exportInterview'
 import { resetHeaderState } from '../../services/headerState'
 import { getLiveExport } from '../../services/live'
@@ -98,9 +99,11 @@ function formatDate(ts: number) {
   return `${d.getMonth() + 1}月${d.getDate()}日`
 }
 
+const localOverrides = liveDisplayOverrides()
 const allEnriched = computed<EnrichedProject[]>(() =>
   allProjects.value.map((project) => {
     const meta = getProjectSummary(project)
+    if (project.mode === 'live') meta.roles = displayRoles(meta.roles, localOverrides[project.id])
     const isFailed = project.mode === 'live' && project.liveStatus === 'failed'
     const cardStatus: CardStatus = isFailed ? 'failed' : meta.status
     const cfg = project.config
@@ -511,8 +514,8 @@ onMounted(() => {
                 <div class="project-avatar-stack">
                   <template v-for="role in item.meta.roles.slice(0, 5)" :key="role.id">
                     <img
-                      v-if="avatarImage(role)"
-                      :src="avatarImage(role)"
+                      v-if="avatarImage(role, item.project.config?.background)"
+                      :src="avatarImage(role, item.project.config?.background)"
                       :alt="role.name"
                       class="project-mini-avatar"
                     />

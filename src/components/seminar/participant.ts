@@ -1,6 +1,4 @@
 import * as THREE from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 
 export interface WhitePersonTemplate {
@@ -18,21 +16,6 @@ export interface WhitePersonRig {
   leftForearm: THREE.Object3D
   rightForearm: THREE.Object3D
   roleMaterials: THREE.MeshStandardMaterial[]
-}
-
-let templatePromise: Promise<WhitePersonTemplate> | undefined
-
-export function loadWhitePerson() {
-  if (!templatePromise) {
-    const draco = new DRACOLoader()
-    draco.setDecoderPath(`${import.meta.env.BASE_URL}draco/`)
-    const loader = new GLTFLoader()
-    loader.setDRACOLoader(draco)
-    templatePromise = loader.loadAsync(`${import.meta.env.BASE_URL}models/white-person.glb`)
-      .then((model) => ({ object: model.scene }))
-      .finally(() => draco.dispose())
-  }
-  return templatePromise
 }
 
 function requiredPart(root: THREE.Object3D, name: string) {

@@ -18,6 +18,8 @@ import {
   X,
 } from 'reicon-vue'
 import AppIcon from '../../components/AppIcon.vue'
+import { vPress } from '../../services/motion'
+import { persistLiveRoleOverrides } from '../../services/roleDisplay'
 import SelectMenu from '../../components/SelectMenu.vue'
 import LiquidComposer from '../../components/LiquidComposer.vue'
 import ParticipantEditDialog from '../../components/ParticipantEditDialog.vue'
@@ -62,7 +64,6 @@ interface PendingLepisPersonaDraft {
 }
 
 const PENDING_LEPIS_PERSONA_KEY = 'zhiwu:pending-lepis-persona:v1'
-const LIVE_ROLE_OVERRIDES_KEY = 'zhiwu:live-role-overrides:v1'
 const SESSION_TOPOLOGY_KEY = 'zhiwu:session-topology:v1'
 
 const DEPTH_OPTIONS: ReadonlyArray<{ value: number; title: string; subtitle: string }> = [
@@ -105,11 +106,14 @@ const router = useRouter()
 const catalog = ref<Catalog>(defaultLocalCatalog)
 const liveAvailable = ref(false)
 const step = ref<SetupStep>('student')
+const sheet = ref<HTMLElement>()
+watch(step, () => sheet.value?.scrollTo({ top: 0, behavior: 'instant' }), { flush: 'post' })
 const customStudentMode = ref(false)
 const displayedPersonas = ref<StudentPersona[]>([...STUDENT_PERSONAS])
 const personaSimilarity = ref<Record<string, number>>({})
 const personaReasonsMap = ref<Record<string, string[]>>({})
 const selectedPersonaId = ref<string>(STUDENT_PERSONAS[0].id)
+const expandedPersonaId = ref('')
 
 const config = ref<InterviewConfig>({
   major: STUDENT_PERSONAS[0].major,
@@ -301,6 +305,8 @@ function applyMergedMatches(merged: MergedStudentMatch[], autoSelectTop = false)
   personaReasonsMap.value = reasonsMap
   if (autoSelectTop && displayedPersonas.value[0]) {
     selectedPersonaId.value = displayedPersonas.value[0].id
+    expandedPersonaId.value = selectedPersonaId.value
+    if (!customStudentMode.value) applyPersonaToConfig(displayedPersonas.value[0])
   }
 }
 
@@ -362,7 +368,7 @@ function syncStage() {
       visible: true,
       sceneKey: `setup:${step.value}`,
       cameraMode,
-      roles: rolesForStage(seatedRoles.value, config.value.background),
+      roles: rolesForStage(seatedRoles.value, studentContext.value.background),
       catalogRoles: catalog.value.roles,
       activeRoleId: step.value === 'student' ? seatedRoles.value[0]?.id : undefined,
       editable: step.value === 'teachers',
@@ -397,7 +403,8 @@ function openCuratedReplay(item: ReplayCase) {
 }
 
 function selectPersona(persona: StudentPersona) {
-  selectedPersonaId.value = selectedPersonaId.value === persona.id ? '' : persona.id
+  expandedPersonaId.value = expandedPersonaId.value === persona.id ? '' : persona.id
+  selectedPersonaId.value = persona.id
   applyPersonaToConfig(persona)
 }
 
@@ -483,22 +490,6 @@ function pickSuggestedQuestion(q: string) {
   submitError.value = ''
 }
 
-function persistLiveRoleOverrides(
-  sessionId: string,
-  overrides: Record<string, Partial<Pick<RoleSnapshot, 'name' | 'expertise' | 'knowledgeBoundary'>>>,
-) {
-  if (!Object.keys(overrides).length) return
-  try {
-    const raw = window.localStorage.getItem(LIVE_ROLE_OVERRIDES_KEY)
-    const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {}
-    const next = typeof parsed === 'object' && parsed && !Array.isArray(parsed) ? { ...parsed } : {}
-    next[sessionId] = overrides
-    window.localStorage.setItem(LIVE_ROLE_OVERRIDES_KEY, JSON.stringify(next))
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
 function persistSessionTopology(sessionId: string, topology: OrchestratorTopology) {
   try {
     const raw = window.localStorage.getItem(SESSION_TOPOLOGY_KEY)
@@ -514,7 +505,9 @@ function persistSessionTopology(sessionId: string, topology: OrchestratorTopolog
 function collectRoleOverrides(): Record<string, Partial<Pick<RoleSnapshot, 'name' | 'expertise' | 'knowledgeBoundary'>>> {
   const overrides: Record<string, Partial<Pick<RoleSnapshot, 'name' | 'expertise' | 'knowledgeBoundary'>>> = {}
   for (const role of seatedRoles.value) {
-    const edited = customRoles.value[role.id]
+    // The catalog reuses a single student seat. Keep its visible name in sync
+    // with the selected profile when creating the transcript and project.
+    const edited = customRoles.value[role.id] ?? (role.type === 'student' ? role : undefined)
     if (edited) {
       overrides[role.id] = {
         name: edited.name,
@@ -749,19 +742,6 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Teleport to="#stage-top-slot">
-    <Transition name="strip-reveal">
-      <TeacherPickerStrip
-        v-if="step === 'teachers'"
-        :teachers="rankedTeachers"
-        :selected-role-ids="selectedTeacherIds"
-        @add="addTeacher"
-        @remove="removeTeacher"
-        @drag-state="handleTeacherDragState"
-      />
-    </Transition>
-  </Teleport>
-
   <Teleport to="body">
     <Transition name="fade-slide">
       <div
@@ -776,7 +756,7 @@ onUnmounted(() => {
     </Transition>
   </Teleport>
 
-  <section class="setup-guided-sheet liquid-glass-sheet sp-setup-sheet" :data-step="step">
+  <section ref="sheet" class="setup-guided-sheet liquid-glass-sheet sp-setup-sheet" :data-step="step">
     <!-- 3-Step Visual Progress Stepper -->
     <nav class="sp-stepper" aria-label="圆桌开场步骤">
       <button
@@ -889,7 +869,7 @@ onUnmounted(() => {
       <div class="student-grid-wrap sp-student-wrap">
         <StudentAccordion
           :personas="displayedPersonas"
-          :active-id="selectedPersonaId"
+          :active-id="expandedPersonaId"
           :similarity-map="personaSimilarity"
           :match-reasons-map="personaReasonsMap"
           @select="selectPersona"
@@ -986,6 +966,14 @@ onUnmounted(() => {
         </span>
       </div>
 
+      <TeacherPickerStrip
+        :teachers="rankedTeachers"
+        :selected-role-ids="selectedTeacherIds"
+        @add="addTeacher"
+        @remove="removeTeacher"
+        @drag-state="handleTeacherDragState"
+      />
+
       <!-- One-Click Recommended Complementary Lineup -->
       <div v-if="recommendedLineup.roleIds.length" class="sp-lineup-card">
         <div class="sp-lineup-copy">
@@ -1071,7 +1059,7 @@ onUnmounted(() => {
       </div>
 
       <p v-else class="sp-empty-seat-tip">
-        点击上方「一键邀请推荐互补阵容」，或在左侧导师卡片点选 / 向下拖入圆桌。
+        可直接邀请推荐阵容，也可以点选导师或把头像拖到圆桌上。
       </p>
 
       <p v-if="roleEditNotice" class="sp-inline-ok" role="status">{{ roleEditNotice }}</p>

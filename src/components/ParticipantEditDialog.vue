@@ -70,8 +70,8 @@ defineExpose({ open })
             v-if="avatarImage(selected)"
             :src="avatarImage(selected)"
             :alt="selected.name"
-            class="avatar-img avatar-sm"
-            :style="theme ? { boxShadow: `0 0 0 2px ${theme.accent}` } : undefined"
+            class="participant-portrait"
+            draggable="false"
           />
           <div>
             <div class="participant-title-line">
@@ -79,7 +79,7 @@ defineExpose({ open })
               <span
                 v-if="theme"
                 class="participant-stance-badge"
-                :style="{ color: theme.accent, borderColor: theme.border }"
+                :style="{ '--role-accent': theme.accent, borderColor: theme.border }"
               >
                 {{ theme.stanceTag }}
               </span>
@@ -141,3 +141,37 @@ defineExpose({ open })
     </form>
   </dialog>
 </template>
+
+<style scoped>
+.participant-dialog .participant-head-row {
+  align-items: center;
+  gap: 8px;
+  text-shadow: none;
+}
+
+.participant-portrait {
+  flex: none;
+  width: clamp(58px, 20vw, 88px);
+  aspect-ratio: 1;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.participant-identity-row h2 {
+  margin: 0;
+  font-size: clamp(16px, 4.6vw, 20px);
+  line-height: 1.4;
+}
+
+.participant-identity-row .participant-stance-badge {
+  background: color-mix(in srgb, var(--role-accent) 12%, var(--bg-elevated));
+  color: color-mix(in srgb, var(--role-accent) 48%, var(--text));
+}
+
+.participant-identity-row .meta-text {
+  margin: 3px 0 0;
+  color: var(--text-secondary);
+}
+</style>

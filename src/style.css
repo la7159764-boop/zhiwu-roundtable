@@ -884,19 +884,6 @@ h3 {
   overflow: hidden;
 }
 
-.roundtable-model-error {
-  position: absolute;
-  inset: 0;
-  z-index: 20;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  color: var(--text-secondary);
-  background: var(--surface);
-  font-size: 14px;
-  text-align: center;
-}
-
 .roundtable-canvas {
   position: absolute;
   inset: 0;
@@ -2619,7 +2606,7 @@ h3 {
   border-radius: 999px;
   border: none;
   background: #f3f4f6;
-  color: #6a6a6a;
+  color: var(--text-secondary);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -3193,6 +3180,17 @@ h3 {
 .setup-guided-sheet.liquid-glass-sheet .persona-card {
   padding: 11px 12px;
   gap: 6px;
+}
+
+/* The records view uses the room as a backdrop, without the stage's inset edges. */
+.mobile-app-shell[data-route='projects'] .persistent-roundtable {
+  opacity: 0.42;
+  filter: blur(5px) saturate(0.85);
+  pointer-events: none;
+}
+
+.mobile-app-shell[data-route='projects'] .roundtable-panel {
+  transform: none;
 }
 
 .projects-page.liquid-glass-sheet {
@@ -5846,7 +5844,7 @@ select:focus-visible {
   height: 100vh;
   height: 100dvh;
   margin: 0 auto;
-  background: #eef3fa;
+  background: linear-gradient(180deg, #f4f8fe 0%, #eaf1fa 100%);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -5968,7 +5966,6 @@ select:focus-visible {
   gap: clamp(10px, 2dvh, 18px);
 }
 
-.intro-showcase,
 .campus-opening {
   background: linear-gradient(180deg, #f4f8fe 0%, #eaf1fa 100%);
   overflow: hidden;
@@ -6001,7 +5998,7 @@ select:focus-visible {
   font-weight: 600;
   letter-spacing: 0.22em;
   padding-left: 0.22em;
-  color: #46a4f8;
+  color: var(--accent-hover);
   font-variant-numeric: tabular-nums;
 }
 
@@ -6055,14 +6052,14 @@ select:focus-visible {
   padding: 0;
   border: none;
   border-radius: 999px;
-  background: rgba(20, 34, 56, 0.16);
+  background: var(--text-muted);
   cursor: pointer;
   transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1), background 240ms ease;
 }
 
 .intro-morph-dot.is-active {
   width: 24px;
-  background: linear-gradient(90deg, #88d0ff 0%, #44a4ff 100%);
+  background: linear-gradient(90deg, var(--accent), var(--accent-hover));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.78),
     0 0 8px rgba(74, 168, 255, 0.42);
@@ -7012,6 +7009,16 @@ select:focus-visible {
 }
 
 /* Reusable Theme-Aware Surface Utilities for Phase 2 */
+.projects-dashboard,
+.result-editorial-stage {
+  --text-muted: var(--text-secondary);
+}
+
+.rt-2d-seat-pill .rt-role-stance,
+.result-editorial-stage .perspective-filter-link {
+  color: color-mix(in srgb, var(--role-accent), var(--text));
+}
+
 .surface-card {
   background: var(--glass-bg-strong);
   border: 1px solid var(--line);
@@ -7498,6 +7505,16 @@ select:focus-visible {
   );
 }
 
+:root[data-theme='dark'] :is(
+  .projects-new-cta,
+  .p-action-btn.is-primary,
+  .report-btn.is-primary,
+  .report-filter-pill.is-subtle.is-active,
+  .rag-action-btn.is-primary
+) {
+  color: var(--chip-active-text);
+}
+
 :root[data-theme='dark'] .project-more-menu {
   background: var(--modal-bg);
   border: 1px solid var(--glass-border);
@@ -7593,10 +7610,6 @@ select:focus-visible {
 
 /* IntroExperience Dark Theme Adaptation */
 :root[data-theme='dark'] .intro-experience {
-  background: #0b1220;
-}
-
-:root[data-theme='dark'] .intro-showcase {
   background: linear-gradient(180deg, #0e1628 0%, #080d18 100%);
 }
 
@@ -7610,10 +7623,6 @@ select:focus-visible {
 :root[data-theme='dark'] .intro-morph-text {
   color: #eef4ff;
   text-shadow: 0 6px 22px rgba(77, 163, 255, 0.28);
-}
-
-:root[data-theme='dark'] .intro-morph-dot {
-  background: rgba(238, 243, 251, 0.22);
 }
 
 :root[data-theme='dark'] .intro-enter-btn {
@@ -7807,19 +7816,7 @@ select:focus-visible {
     border-radius: 28px;
   }
 
-  /* Ambient Full-Bleed Backdrop on Projects Route */
-  .mobile-app-shell[data-route='projects'] .persistent-roundtable {
-    inset: 0;
-    max-width: none;
-    width: 100%;
-    height: 100dvh;
-    border-radius: 0;
-    opacity: 0.42;
-    filter: blur(5px) saturate(0.85);
-    pointer-events: none;
-  }
-
-  /* Setup Step 2 Teacher Picker docks cleanly inside top of Left 3D Stage */
+  /* Keep the interview status bar aligned with the 3D stage. */
   .stage-top-slot {
     position: fixed;
     top: calc(var(--desktop-top-offset) + 14px);
@@ -8064,15 +8061,15 @@ select:focus-visible {
 }
 
 /* Put contrast behind the copy, keeping the outer glass clear. */
-:is(.liquid-glass, .liquid-glass-sheet, .liquid-glass-bar, .liquid-glass-modal, .speech-part) {
+:where([data-theme='light']) :is(.liquid-glass, .liquid-glass-sheet, .liquid-glass-bar, .liquid-glass-modal, .speech-part) {
   text-shadow: 0 1px 2px #ffffffb3;
 }
 
-:is(.setup-sheet-head, .meeting-context-head, .role-drawer-head, .topbar-title, .setup-step-bar, .transcript-pull-handle) {
+:where([data-theme='light']) :is(.setup-sheet-head, .meeting-context-head, .role-drawer-head, .topbar-title, .setup-step-bar, .transcript-pull-handle) {
   text-shadow: 0 0 3px white, 0 1px 7px white;
 }
 
-.setup-guided-sheet.liquid-glass-sheet {
+:where([data-theme='light']) .setup-guided-sheet.liquid-glass-sheet {
   background: linear-gradient(to bottom, #ffffff96 12px, transparent 104px), var(--glass-tint);
 }
 
@@ -8090,7 +8087,7 @@ select:focus-visible {
   --glass-tint: rgb(248 252 255 / 40%);
 }
 
-:is(.liquid-glass-sheet, .liquid-glass-bar) :is(.meta-text, .ppc-obsidian-ph, .ct-name, .ct-quote, .project-row-date, .setup-step-count) {
+:where([data-theme='light']) :is(.liquid-glass-sheet, .liquid-glass-bar) :is(.meta-text, .ppc-obsidian-ph, .ct-name, .ct-quote, .project-row-date, .setup-step-count) {
   color: #334151;
 }
 

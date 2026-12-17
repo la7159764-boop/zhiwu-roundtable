@@ -51,7 +51,7 @@
   gap: 4px;
   font-size: 10px;
   font-weight: 600;
-  color: var(--role-accent, var(--accent));
+  color: color-mix(in srgb, var(--role-accent, var(--accent)) 60%, var(--text));
   white-space: nowrap;
 }
 
@@ -69,6 +69,7 @@
 
 /* Rich 3D Speech Bubble */
 .rt-rich-bubble {
+  border-radius: 18px;
   padding: 11px 13px 10px !important;
   gap: 7px !important;
   border: 1px solid var(--role-border, var(--glass-border)) !important;
@@ -222,6 +223,28 @@
   background: var(--modal-bg);
   border-right-color: var(--role-border, var(--accent-border));
   border-bottom-color: var(--role-border, var(--accent-border));
+}
+
+/* Reserve a strip for the mobile controls and leave the speaker's face visible.
+   The transcript button opens the complete, structured speech. */
+@media (max-width: 959px) {
+  .roundtable-scene .rt-rich-bubble:not(.rt-2d-bubble) {
+    padding: 6px 10px !important;
+    margin-top: var(--safe-top);
+  }
+
+  .rt-rich-bubble:not(.rt-2d-bubble) .speech-part + .speech-part,
+  .rt-rich-bubble:not(.rt-2d-bubble) .rt-bubble-tail {
+    display: none;
+  }
+
+  .rt-rich-bubble:not(.rt-2d-bubble) .speech-part {
+    padding: 3px 5px;
+  }
+
+  .rt-rich-bubble:not(.rt-2d-bubble) .speech-part .speech-copy {
+    -webkit-line-clamp: 1;
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -2165,14 +2188,12 @@
 }
 
 .rt-fallback-stage.is-setup-invite {
-  justify-content: flex-end;
-  padding-top: 390px;
-  padding-bottom: 12px;
+  justify-content: center;
+  padding: 12px;
 }
 
 .rt-fallback-stage.is-setup-invite .rt-fallback-canvas-wrap {
-  max-width: 440px;
-  max-height: 44dvh;
+  max-height: 100%;
 }
 
 @media (max-width: 959px) {
@@ -2182,15 +2203,34 @@
     gap: 10px;
   }
 
-  .rt-fallback-stage.is-setup-invite {
-    justify-content: flex-start;
-    padding-top: 218px;
-    padding-bottom: 176px;
+  .mobile-app-shell[data-route='setup'] .roundtable-person-label {
+    max-width: 85px;
+    min-height: 28px;
+    font-size: 11px;
   }
 
-  .rt-fallback-stage.is-setup-invite .rt-fallback-canvas-wrap {
-    max-width: 100%;
-    max-height: 52dvh;
+  .mobile-app-shell[data-route='setup'] .rt-role-pill .rt-role-stance {
+    display: none;
+  }
+
+  .mobile-app-shell[data-route='setup'] .rt-role-avatar-ring {
+    padding: 0;
+    border-width: 1px;
+  }
+
+  .mobile-app-shell[data-route='setup'] .roundtable-person-name {
+    max-width: 4em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mobile-app-shell[data-route='setup'] .roundtable-labels:has(:nth-child(5)) .rt-role-avatar-ring {
+    display: none;
+  }
+
+  .mobile-app-shell[data-route='setup'] .rt-role-avatar-ring .avatar-img {
+    width: 17px;
+    height: 17px;
   }
 }
 

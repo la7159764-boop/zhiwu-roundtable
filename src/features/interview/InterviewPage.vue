@@ -26,6 +26,7 @@ import {
   X,
 } from 'reicon-vue'
 import AppIcon from '../../components/AppIcon.vue'
+import HighlightText from '../../components/HighlightText.vue'
 import EvidenceDialog from '../../components/EvidenceDialog.vue'
 import EvidenceLinks from '../../components/EvidenceLinks.vue'
 import LiquidComposer from '../../components/LiquidComposer.vue'
@@ -33,6 +34,7 @@ import MetaballLoader from '../../components/MetaballLoader.vue'
 import ProgressDetails from '../../components/ProgressDetails.vue'
 import SpeechBlocks from '../../components/SpeechBlocks.vue'
 import { rolesForStage } from '../../services/campusAppearance'
+import { displayRoles, liveDisplayOverrides } from '../../services/roleDisplay'
 import type { Evidence, RoleSnapshot, Turn } from '../../domain/interview'
 import { avatarImage } from '../../services/avatars'
 import { getTurnReaction, toggleTurnReaction } from '../../services/feedback'
@@ -130,37 +132,15 @@ const configuredTopology = computed<string | undefined>(() => {
   }
 })
 
-const liveRoleOverrides = computed<Record<string, Partial<Pick<RoleSnapshot, 'name' | 'expertise' | 'knowledgeBoundary'>>>>(() => {
-  if (props.mode !== 'live') return {}
-  try {
-    const raw = window.localStorage.getItem('zhiwu:live-role-overrides:v1')
-    if (!raw) return {}
-    const parsed = JSON.parse(raw) as Record<string, Record<string, Partial<Pick<RoleSnapshot, 'name' | 'expertise' | 'knowledgeBoundary'>>>>
-    return parsed?.[props.id] ?? {}
-  } catch {
-    return {}
-  }
-})
+const liveRoleOverrides = computed(() => props.mode === 'live' ? liveDisplayOverrides()[props.id] : undefined)
 
 const sceneRoles = computed<RoleSnapshot[]>(() => {
-  const base = snapshot.value?.roles ?? []
-  const overrides = liveRoleOverrides.value
-  if (!Object.keys(overrides).length) return base
-  return base.map((role) => {
-    const patch = overrides[role.id]
-    if (!patch) return role
-    return {
-      ...role,
-      name: patch.name?.trim() || role.name,
-      expertise: patch.expertise?.trim() || role.expertise,
-      knowledgeBoundary: patch.knowledgeBoundary?.trim() || role.knowledgeBoundary,
-    }
-  })
+  const base = rolesForStage(snapshot.value?.roles ?? [], snapshot.value?.config.background)
+  return displayRoles(base, liveRoleOverrides.value)
 })
 const roles = computed(
   () => new Map(sceneRoles.value.map((role) => [role.id, role])),
 )
-const stageRoles = computed(() => rolesForStage(sceneRoles.value, snapshot.value?.config.background))
 const teacherRoles = computed(() => sceneRoles.value.filter((r) => r.type === 'teacher'))
 const turnNumbers = computed(() => new Map(snapshot.value?.turns.map((turn) => [turn.id, turn.seq])))
 const latestTurn = computed(() => snapshot.value?.turns.at(-1))
@@ -795,7 +775,7 @@ function syncHeaderAndStage() {
 
   const roleActions: Record<string, CharacterAction> = {}
   const roleEmotions: Record<string, CharacterEmotion> = {}
-  const activeRoles = stageRoles.value.length ? stageRoles.value : defaultLocalCatalog.roles.slice(0, 3)
+  const activeRoles = sceneRoles.value.length ? sceneRoles.value : defaultLocalCatalog.roles.slice(0, 3)
 
   const finished = completed.value && !closingReply.value
   if (finished) {
@@ -835,7 +815,7 @@ function syncHeaderAndStage() {
       visible: true,
       sceneKey: `${props.mode}:${props.id}`,
       cameraMode,
-      roles: rolesForStage(activeRoles, snapshot.value?.config.background),
+      roles: activeRoles,
       catalogRoles: defaultLocalCatalog.roles,
       activeRoleId: finished ? undefined : latestTurn.value?.roleId,
       inspectedRoleId: inspectedRoleId.value ?? undefined,

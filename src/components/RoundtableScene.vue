@@ -11,6 +11,7 @@ import { avatarImage } from '../services/avatars'
 import { getActionBadge, getRoleTheme, type RoleThemeProfile } from '../services/roleTheme'
 import {
   finishCinematicFlyIn,
+  stageState,
   type CharacterAction,
   type CharacterEmotion,
   type StageCameraMode,
@@ -23,7 +24,7 @@ import SpeechBlocks from './SpeechBlocks.vue'
 import { conversationShot, roomView } from './seminar/camera'
 import { createCampusSkins } from './seminar/campusSkins'
 import { perform, type Performer } from './seminar/motion'
-import { createWhitePerson, loadWhitePerson, type WhitePersonTemplate } from './seminar/participant'
+import { createWhitePerson, type WhitePersonTemplate } from './seminar/participant'
 import { createSeminarRoom } from './seminar/room'
 import '../styles/interview-stage.css'
 
@@ -57,7 +58,6 @@ const emit = defineEmits<{
 }>()
 
 const host = ref<HTMLElement>()
-const modelLoadError = ref(false)
 const webglFallback = ref(false)
 const introSettled = ref(false)
 const flyInActive = ref(false)
@@ -227,10 +227,11 @@ const renderCamera = new THREE.PerspectiveCamera()
 let renderer: THREE.WebGLRenderer
 let controls: OrbitControls
 let peopleGroup: THREE.Group
-let hemiLight: THREE.HemisphereLight | null = null
-let windowSunLight: THREE.DirectionalLight | null = null
-let coolFillLight: THREE.DirectionalLight | null = null
-let tableBounceLight: THREE.PointLight | null = null
+const hemiLight = new THREE.HemisphereLight()
+const windowSunLight = new THREE.DirectionalLight()
+const faceLight = new THREE.DirectionalLight()
+const tableLight = new THREE.PointLight(0xffffff, 1, 5.5)
+let lastShadowTime = -Infinity
 let resizeObserver: ResizeObserver | undefined
 let frameId = 0
 let lastFrameTime = performance.now()
@@ -267,7 +268,7 @@ const raycaster = new THREE.Raycaster()
 const pointer = new THREE.Vector2()
 const anchor = new THREE.Vector3()
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-const darkNightBg = new THREE.Color('#0b1322')
+const sky = new THREE.Color()
 
 let whitePersonTemplate: WhitePersonTemplate | undefined
 let roomPanorama: THREE.Texture
@@ -333,40 +334,19 @@ function setLineElement(id: string, element: unknown) {
 
 function applySceneTheme(dark: boolean) {
   if (!scene || !renderer) return
-  if (architecture?.partition) {
-    architecture.partition.traverse((obj) => {
-      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshBasicMaterial && obj.material.map === roomPanorama) {
-        obj.material.color.set(dark ? '#2b3c5a' : '#ffffff')
-      }
-    })
-  }
-  if (dark) {
-    scene.background = darkNightBg
-    scene.environmentIntensity = 0.2
-    renderer.toneMappingExposure = 0.62
-    hemiLight?.color.set('#466794')
-    hemiLight?.groundColor.set('#141c2b')
-    if (hemiLight) hemiLight.intensity = 0.72
-    windowSunLight?.color.set('#9ec6ff')
-    if (windowSunLight) windowSunLight.intensity = 0.54
-    coolFillLight?.color.set('#4674b8')
-    if (coolFillLight) coolFillLight.intensity = 0.5
-    tableBounceLight?.color.set('#ffe4be')
-    if (tableBounceLight) tableBounceLight.intensity = 1.5
-  } else {
-    scene.background = roomPanorama
-    scene.environmentIntensity = 0.42
-    renderer.toneMappingExposure = 0.88
-    hemiLight?.color.set('#eef4fc')
-    hemiLight?.groundColor.set('#c6b9a8')
-    if (hemiLight) hemiLight.intensity = 0.85
-    windowSunLight?.color.set('#fff8ee')
-    if (windowSunLight) windowSunLight.intensity = 1.75
-    coolFillLight?.color.set('#d7e6f7')
-    if (coolFillLight) coolFillLight.intensity = 0.62
-    tableBounceLight?.color.set('#fff8ee')
-    if (tableBounceLight) tableBounceLight.intensity = 0.42
-  }
+  architecture.setNight(dark)
+  sky.set(dark ? '#172b53' : '#88bded')
+  scene.environmentIntensity = dark ? .22 : .46
+  renderer.toneMappingExposure = dark ? .84 : .97
+  hemiLight.color.set(dark ? '#a2bbdf' : '#f0f7ff')
+  hemiLight.groundColor.set(dark ? '#655b56' : '#d5c8b7')
+  hemiLight.intensity = dark ? .86 : 1.08
+  windowSunLight.color.set(dark ? '#93bcff' : '#fff3de')
+  windowSunLight.intensity = dark ? .72 : 1.72
+  faceLight.color.set(dark ? '#ffead4' : '#f6f8ff')
+  faceLight.intensity = dark ? 1.06 : 1.32
+  tableLight.color.set(dark ? '#ffdfb9' : '#fff3df')
+  tableLight.intensity = dark ? 2.45 : .74
 }
 
 // Separate colour, relief and roughness maps keep the oak grain matte at grazing angles.
@@ -476,7 +456,8 @@ function createRealisticTable(): THREE.Group {
 
 // Role-differentiated architectural figure seated at ergonomic chair with persona accent trim & nameplate.
 function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): CharacterRig {
-  const span = Math.min(Math.PI * 1.57, Math.max(1.5, (total - 1) * 1.38))
+  // Keep the near pair out of the sightlines to the far seats, even at six.
+  const span = [0, 0, 1.55, 2.68, 3.12, 3.46, 3.86][total] ?? Math.PI * 1.26
   const angle = Math.PI + (total === 1 ? 0 : (0.5 - index / (total - 1)) * span)
   const seatRadius = 0.975
   const seatPos = new THREE.Vector3(Math.sin(angle) * seatRadius, 0, Math.cos(angle) * seatRadius)
@@ -502,7 +483,7 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
     metalness: 0.25,
   })
   const chair = new THREE.Group()
-  chair.position.z = -0.14
+  chair.position.z = -0.04
 
   const seat = new THREE.Mesh(new RoundedBoxGeometry(0.56, 0.075, 0.52, 4, 0.03), leatherMat)
   seat.position.y = 0.47
@@ -558,6 +539,17 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
   }
   group.add(chair)
 
+  // Broad contact shade under the seat and shoes, including in night lighting.
+  const contact = new THREE.Mesh(
+    new THREE.PlaneGeometry(.99, 1.27),
+    new THREE.MeshBasicMaterial({
+      map: softGlowTexture, color: '#241c23', transparent: true, opacity: .36, depthWrite: false,
+    }),
+  )
+  contact.rotation.x = -Math.PI / 2
+  contact.position.set(0, .003, .09)
+  group.add(contact)
+
   // Subtle role-colored floor ring under chair (pulses bright when speaking)
   const floorRingMat = new THREE.MeshBasicMaterial({
     color: accentColor,
@@ -567,13 +559,13 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
   })
   const floorRing = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.365, 44), floorRingMat)
   floorRing.rotation.x = -Math.PI / 2
-  floorRing.position.set(0, 0.006, -0.14)
+  floorRing.position.set(0, 0.006, chair.position.z)
   group.add(floorRing)
 
   const body = createWhitePerson(whitePersonTemplate!, theme.accent, role.type === 'student')
   body.object.position.y = 0.012
   group.add(body.object)
-  // Attach real campus 3D avatar skins (student-f/m, teacher-f/m) while preserving seat rig & persona trim
+  // The portrait mesh uses this seat's animated skeleton.
   campusSkins.attach(body, role)
 
   // --- Photorealistic Tabletop Props with Persona Color Details & Animated Writing Pen ---
@@ -694,6 +686,7 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
 
 function disposeObject(root: THREE.Object3D, preserveSharedPerson = true) {
   root.traverse((obj) => {
+    if (obj instanceof THREE.SkinnedMesh) obj.skeleton.dispose()
     if (obj instanceof THREE.Mesh) {
       if (preserveSharedPerson && obj.userData.sharedWhitePerson) {
         if (obj.userData.clonedRoleMaterial) {
@@ -879,6 +872,7 @@ function rebuildPeople() {
     peopleGroup.add(rig.group)
     people.set(role.id, rig)
   })
+  campusSkins.prune()
   syncDialogueArc()
 }
 
@@ -887,27 +881,29 @@ function currentAzimuth() {
 }
 
 function cameraPresetForMode(mode: StageCameraMode): CameraPreset {
-  const aspect = camera?.aspect || 0.5
-  const baseFov = 46
-  const halfWidth = mode === 'student-third-person' ? 0.78 : 1.10
-  const baseRadius = Math.max(3.25, halfWidth / (Math.tan(THREE.MathUtils.degToRad(baseFov / 2)) * aspect) + 0.25)
+  const aspect = Math.max(.32, camera.aspect)
+  const portrait = aspect < 1
+  const fit = (halfWidth: number, fov: number) =>
+    Math.max(3.25, halfWidth / (Math.tan(THREE.MathUtils.degToRad(fov / 2)) * aspect))
 
   if (mode === 'student-third-person') {
-    return { azimuth: -0.28, radius: baseRadius, y: 1.49, targetX: 0, targetY: 1.04, targetZ: 0, fov: baseFov }
+    const fov = 28
+    return { azimuth: -.18, radius: fit(.54, fov), y: 1.42, targetX: 0, targetY: .95, targetZ: -.82, fov }
   }
 
   if (mode === 'role-inspect') {
     const focal = props.activeRoleId ? people.get(props.activeRoleId) : undefined
     if (focal) {
-      const azimuth = THREE.MathUtils.clamp(-focal.seatPos.x * 0.48, -0.60, 0.60)
+      const azimuth = THREE.MathUtils.clamp(-focal.seatPos.x * .82, -.85, .85)
+      const fov = 21
       return {
         azimuth,
-        radius: Math.max(3.25, baseRadius * 0.87),
-        y: 1.43,
-        targetX: focal.seatPos.x * 0.36,
-        targetY: 0.78,
-        targetZ: focal.seatPos.z * 0.22,
-        fov: 42.8,
+        radius: fit(.40, fov),
+        y: 1.37,
+        targetX: focal.seatPos.x,
+        targetY: portrait ? .86 : 1.01,
+        targetZ: focal.seatPos.z,
+        fov,
       }
     }
   }
@@ -920,8 +916,6 @@ function cameraPresetForMode(mode: StageCameraMode): CameraPreset {
         ? props.linkFromRoleId
         : (props.thinkingRoleId && props.thinkingRoleId !== focalId ? props.thinkingRoleId : undefined)
       const partner = partnerId ? people.get(partnerId) : undefined
-      const aspect = Math.max(0.45, (host.value?.clientWidth || 390) / (host.value?.clientHeight || 844))
-      const portrait = aspect < 1
       const isThinkingOnly = !props.activeRoleId && Boolean(props.thinkingRoleId)
       const shot = conversationShot(
         focal.seatPos,
@@ -933,12 +927,13 @@ function cameraPresetForMode(mode: StageCameraMode): CameraPreset {
       )
       return {
         ...shot,
-        radius: Math.max(3.05, shot.radius),
+        radius: Math.max(3.25, shot.radius),
       }
     }
   }
 
-  return { azimuth: 0, radius: baseRadius, y: 1.49, targetX: 0, targetY: 1.02, targetZ: 0, fov: baseFov }
+  const fov = 40
+  return { azimuth: 0, radius: fit(1.46, fov), y: 1.84, targetX: 0, targetY: 1, targetZ: 0, fov }
 }
 
 function buildShuttleCurve(target: CameraPreset) {
@@ -947,18 +942,33 @@ function buildShuttleCurve(target: CameraPreset) {
     target.y,
     target.targetZ + Math.cos(target.azimuth) * target.radius,
   )
+  const start = new THREE.Vector3(-1.72, 2.24, Math.min(10.3, Math.max(8.6, endPos.z + 2.2)))
   return new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-2.15, 2.48, 8.6),
-    new THREE.Vector3(-0.88, 2.02, 5.75),
-    new THREE.Vector3(0.34, 1.65, 4.15),
+    start,
+    start.clone().lerp(endPos, .41),
+    new THREE.Vector3(THREE.MathUtils.lerp(.31, endPos.x, .65), 1.65, THREE.MathUtils.lerp(start.z, endPos.z, .76)),
     endPos,
   ], false, 'catmullrom', 0.45)
+}
+
+function retargetFlyIn(tween: CameraTween) {
+  const target = cameraPresetForMode(props.cameraMode)
+  tween.toAzimuth = target.azimuth
+  tween.toRadius = target.radius
+  tween.toY = target.y
+  tween.toTargetX = target.targetX
+  tween.toTargetY = target.targetY
+  tween.toTargetZ = target.targetZ
+  tween.toFov = target.fov
+  tween.shuttleCurve = buildShuttleCurve(target)
 }
 
 function startCameraTransition(duration = 1050, isIntro = false) {
   if (!camera || !controls) return
   const target = cameraPresetForMode(props.cameraMode)
   if (reducedMotion.matches) {
+    cameraTween = null
+    controls.enabled = true
     camera.position.set(
       target.targetX + Math.sin(target.azimuth) * target.radius,
       target.y,
@@ -1075,6 +1085,8 @@ function updateLabels() {
   }
 
   const placed: PlacedLabel[] = []
+  const compact = height < 420
+  const minY = compact ? 32 : 60
   for (const role of props.roles) {
     const rig = people.get(role.id)
     if (!rig) continue
@@ -1082,7 +1094,7 @@ function updateLabels() {
     anchor.project(renderCamera)
     const headX = Math.round((anchor.x * 0.5 + 0.5) * width)
     const headY = Math.round((-anchor.y * 0.5 + 0.5) * height)
-    const hidden = anchor.z > 1 || anchor.z < -1
+    const hidden = Math.abs(anchor.z) > 1 || Math.abs(anchor.x) > 1 || Math.abs(anchor.y) > 1
 
     anchor.set(rig.seatPos.x, 1.19, rig.seatPos.z)
     anchor.project(renderCamera)
@@ -1090,25 +1102,34 @@ function updateLabels() {
     const templeY = Math.round((-anchor.y * 0.5 + 0.5) * height)
 
     const el = labelElements.get(role.id)
-    const halfW = Math.max(52, Math.min(96, (el?.offsetWidth || 124) * 0.5))
-    const y = Math.round(Math.max(76, Math.min(height - 96, headY - 24)))
+    const halfW = (el?.offsetWidth || 124) * 0.5
+    const y = Math.round(Math.max(minY, Math.min(height - 24, headY - (compact ? 9 : 24))))
     const x = Math.round(Math.max(halfW + 10, Math.min(width - halfW - 10, headX)))
     placed.push({ roleId: role.id, headX, headY, templeX, templeY, x, y, halfW, hidden })
   }
 
-  placed.sort((a, b) => a.y - b.y)
+  // Spread small-screen labels in screen order before stacking them.
+  if (compact && placed.length > 1) {
+    const visible = placed.filter(item => !item.hidden).sort((a, b) => a.x - b.x)
+    const stride = (width - 12) / visible.length
+    if (stride >= 45) {
+      visible.forEach((item, i) => {
+        const center = Math.round(6 + (i + .5) * stride)
+        item.x = THREE.MathUtils.clamp(center, item.halfW + 4, width - item.halfW - 4)
+      })
+    }
+  }
+  // Move colliding labels up, never down over somebody's face.
+  placed.sort((a, b) => b.y - a.y)
+  const spacing = compact ? 32 : 44
   for (let i = 1; i < placed.length; i++) {
     const curr = placed[i]
-    for (let j = 0; j < i; j++) {
-      const prev = placed[j]
-      if (Math.abs(curr.x - prev.x) < prev.halfW + curr.halfW + 6 && Math.abs(curr.y - prev.y) < 42) {
-        if (prev.y - 44 >= 76) {
-          prev.y = Math.round(prev.y - 44)
-        } else {
-          curr.y = Math.round(Math.min(height - 96, prev.y + 44))
-        }
-      }
+    if (curr.hidden) continue
+    const prior = placed.slice(0, i).filter(prev => !prev.hidden && Math.abs(curr.x - prev.x) < prev.halfW + curr.halfW + 4)
+    for (const prev of prior.sort((a, b) => b.y - a.y)) {
+      if (Math.abs(curr.y - prev.y) < spacing) curr.y = prev.y - spacing
     }
+    if (curr.y < minY) curr.hidden = true
   }
 
   for (const item of placed) {
@@ -1128,7 +1149,8 @@ function updateLabels() {
   if (bubbleEl.value && props.speechBubble) {
     const speaker = placed.find((p) => p.roleId === props.speechBubble?.roleId)
     if (speaker && !speaker.hidden && props.labelsVisible) {
-      const maxW = width >= 540 ? 324 : 272
+      const mobile = window.innerWidth < 960
+      const maxW = mobile ? 372 : 358
       const bubbleWidth = Math.min(maxW, width - 24)
       const clampedLeft = Math.round(Math.min(width - bubbleWidth - 12, Math.max(12, speaker.x - bubbleWidth * 0.5)))
       const bubbleCenter = clampedLeft + bubbleWidth * 0.5
@@ -1142,7 +1164,7 @@ function updateLabels() {
         ? Math.min(...overlappingPills.map((person) => person.y - 38))
         : speaker.y - 38
       const bubbleHeight = bubbleEl.value.offsetHeight || 124
-      const clampedTop = Math.round(Math.max(70, highestPillTop - bubbleHeight - 16))
+      const clampedTop = Math.round(Math.max(mobile ? 120 : 62, highestPillTop - bubbleHeight - 12))
       const tailX = Math.round(Math.max(24, Math.min(bubbleWidth - 24, speaker.x - clampedLeft)))
 
       bubbleEl.value.style.width = `${bubbleWidth}px`
@@ -1150,6 +1172,13 @@ function updateLabels() {
       bubbleEl.value.style.top = `${clampedTop}px`
       bubbleEl.value.style.setProperty('--tail-x', `${tailX}px`)
       bubbleEl.value.style.visibility = 'visible'
+      for (const item of overlappingPills) {
+        if (item.y - 38 >= clampedTop + bubbleHeight) continue
+        const pill = labelElements.get(item.roleId)
+        const line = lineElements.get(item.roleId)
+        if (pill) pill.style.visibility = 'hidden'
+        if (line) line.style.visibility = 'hidden'
+      }
 
       if (bubbleConnectorEl.value) {
         const tailTipY = clampedTop + bubbleHeight + 7
@@ -1202,6 +1231,7 @@ function resolveAction(roleId: string, rig: CharacterRig, now: number): Characte
 
 function animate(time: number) {
   frameId = requestAnimationFrame(animate)
+  if (!host.value?.offsetWidth || document.hidden) return
 
   const tSec = time * 0.001
   const delta = Math.min(0.05, Math.max(0.001, (time - lastFrameTime) * 0.001))
@@ -1370,18 +1400,29 @@ function animate(time: number) {
     }
   }
 
-  // Anti-wall-clipping camera clamp keeping orbits inside seminar walls & outside chair backs
+  // Keep the same framing when a narrow viewport would place the eye through
+  // a wall. Correct the render camera only so dragging back stays continuous.
   renderCamera.copy(camera)
-  if (!flyInActive.value) {
-    const view = roomView(camera.position, controls.target, people.values())
-    renderCamera.position.set(view.x, view.y, view.z)
-    renderCamera.lookAt(controls.target)
+  const view = roomView(camera.position, controls.target, people.values())
+  renderCamera.position.set(view.x, view.y, view.z)
+  if (!flyInActive.value) renderCamera.lookAt(controls.target)
+  if (view.scale < 1) {
+    renderCamera.zoom *= view.scale
+    renderCamera.updateProjectionMatrix()
   }
   renderCamera.updateMatrixWorld()
-  architecture.partition.visible = true
-  architecture.ceiling.visible = true
+  if (time - lastShadowTime >= 50) {
+    renderer.shadowMap.needsUpdate = true
+    lastShadowTime = time
+  }
   renderer.render(scene, renderCamera)
   updateLabels()
+}
+
+function sizeRenderer(width: number, height: number) {
+  const budget = width < 600 ? 950_000 : 2_000_000
+  const scale = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(budget / (width * height)))
+  renderer.setDrawingBufferSize(width, height, scale)
 }
 
 function handleResize() {
@@ -1389,9 +1430,13 @@ function handleResize() {
   const width = host.value.clientWidth
   const height = host.value.clientHeight
   if (!width || !height) return
+  const previousAspect = camera.aspect
   camera.aspect = width / height
   camera.updateProjectionMatrix()
-  renderer.setSize(width, height)
+  sizeRenderer(width, height)
+  if (previousAspect === camera.aspect || isUserDragging) return
+  if (cameraTween?.isCinematicDive) retargetFlyIn(cameraTween)
+  else startCameraTransition(320)
 }
 
 function onPointerDown(event: PointerEvent) {
@@ -1438,15 +1483,17 @@ function onControlsEnd() {
   hasSettledTarget = true
 }
 
+function showFallback() {
+  webglFallback.value = true
+  introSettled.value = true
+  flyInActive.value = false
+  finishCinematicFlyIn()
+  stageState.ready = true
+}
+
 onMounted(async () => {
   if (!host.value) return
-  if (!canCreateWebGLContext()) {
-    webglFallback.value = true
-    introSettled.value = true
-    flyInActive.value = false
-    finishCinematicFlyIn()
-    return
-  }
+  if (!canCreateWebGLContext()) return showFallback()
 
   const width = host.value.clientWidth || 390
   const height = host.value.clientHeight || 844
@@ -1454,11 +1501,7 @@ onMounted(async () => {
   try {
     renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
   } catch {
-    webglFallback.value = true
-    introSettled.value = true
-    flyInActive.value = false
-    finishCinematicFlyIn()
-    return
+    return showFallback()
   }
 
   scene = new THREE.Scene()
@@ -1466,22 +1509,25 @@ onMounted(async () => {
   roomPanorama = loader.load(roomURL)
   roomPanorama.colorSpace = THREE.SRGBColorSpace
   roomPanorama.mapping = THREE.EquirectangularReflectionMapping
-  scene.background = roomPanorama
-  scene.backgroundRotation.y = 0.77
+  // Reflections use the panoramic room. The actual view is enclosed by the
+  // modeled architecture and courtyard, with sky beyond its roofline.
+  scene.background = sky
   scene.environment = roomPanorama
-  scene.environmentRotation.copy(scene.backgroundRotation)
-  scene.environmentIntensity = 0.42
+  scene.environmentRotation.y = .77
 
   camera = new THREE.PerspectiveCamera(46, width / height, 0.04, 60)
   const preset = cameraPresetForMode(props.cameraMode)
-  camera.position.set(Math.sin(preset.azimuth) * preset.radius, preset.y, Math.cos(preset.azimuth) * preset.radius)
+  camera.position.set(preset.targetX + Math.sin(preset.azimuth) * preset.radius, preset.y,
+    preset.targetZ + Math.cos(preset.azimuth) * preset.radius)
+  camera.fov = preset.fov
+  camera.updateProjectionMatrix()
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
-  renderer.setSize(width, height)
+  renderer.domElement.className = 'roundtable-canvas'
+  sizeRenderer(width, height)
   renderer.shadowMap.enabled = true
+  renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.type = THREE.PCFShadowMap
   renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 0.88
   host.value.appendChild(renderer.domElement)
 
   controls = new OrbitControls(camera, renderer.domElement)
@@ -1490,9 +1536,9 @@ onMounted(async () => {
   controls.enablePan = false
   controls.zoomSpeed = 0.65
   controls.minDistance = 3.25
-  controls.maxDistance = 7.4
-  controls.minPolarAngle = 1.32
-  controls.maxPolarAngle = Math.PI / 2 - 0.15
+  controls.maxDistance = 12
+  controls.minPolarAngle = 1.30
+  controls.maxPolarAngle = Math.PI / 2 - .02
   controls.minAzimuthAngle = -1.15
   controls.maxAzimuthAngle = 1.15
   controls.target.set(preset.targetX, preset.targetY, preset.targetZ)
@@ -1502,30 +1548,24 @@ onMounted(async () => {
   controls.addEventListener('end', onControlsEnd)
   controls.update()
 
-  hemiLight = new THREE.HemisphereLight('#eef4fc', '#c6b9a8', 0.85)
-  scene.add(hemiLight)
-
-  windowSunLight = new THREE.DirectionalLight('#fff8ee', 1.75)
-  windowSunLight.position.set(-5.4, 8.2, 4.4)
+  // Keep the shadow frustum close to the table. The broad fill lights the
+  // faces from the camera side, opposite the high window.
+  windowSunLight.position.set(-2.7, 4.25, -6)
   windowSunLight.castShadow = true
-  windowSunLight.shadow.mapSize.set(1024, 1024)
+  windowSunLight.shadow.mapSize.setScalar(width < 600 ? 768 : 1024)
   windowSunLight.shadow.radius = 3
+  windowSunLight.shadow.intensity = .78
   windowSunLight.shadow.camera.near = 1
-  windowSunLight.shadow.camera.far = 24
-  windowSunLight.shadow.camera.left = -6
-  windowSunLight.shadow.camera.right = 6
-  windowSunLight.shadow.camera.top = 6
-  windowSunLight.shadow.camera.bottom = -6
-  windowSunLight.shadow.bias = -0.0005
-  scene.add(windowSunLight)
-
-  coolFillLight = new THREE.DirectionalLight('#d7e6f7', 0.62)
-  coolFillLight.position.set(5.2, 4.8, -5.0)
-  scene.add(coolFillLight)
-
-  tableBounceLight = new THREE.PointLight('#fff8ee', 0.42, 7.5)
-  tableBounceLight.position.set(0, 1.82, 0)
-  scene.add(tableBounceLight)
+  windowSunLight.shadow.camera.far = 14
+  windowSunLight.shadow.camera.left = -2.25
+  windowSunLight.shadow.camera.right = 2.25
+  windowSunLight.shadow.camera.top = 2.25
+  windowSunLight.shadow.camera.bottom = -2.25
+  windowSunLight.shadow.bias = -.00014
+  windowSunLight.shadow.normalBias = .004
+  faceLight.position.set(3.3, 3.8, 5.2)
+  tableLight.position.set(0, 2.52, .35)
+  scene.add(hemiLight, windowSunLight, faceLight, tableLight)
 
   campusTexture = loader.load(campusURL)
   campusTexture.colorSpace = THREE.SRGBColorSpace
@@ -1554,16 +1594,19 @@ onMounted(async () => {
   frameId = requestAnimationFrame(animate)
 
   try {
-    whitePersonTemplate = await loadWhitePerson()
+    whitePersonTemplate = await campusSkins.loadWhitePerson()
     if (disposed) return
     rebuildPeople()
+    stageState.ready = true
     if (!flyInActive.value && (props.cameraMode === 'meeting-focus' || props.cameraMode === 'role-inspect')) {
       startCameraTransition(900, false)
     }
   } catch (error) {
     if (!disposed) {
-      modelLoadError.value = true
-      console.error('统一白色人物模型加载失败', error)
+      cancelAnimationFrame(frameId)
+      renderer.domElement.hidden = true
+      showFallback()
+      console.warn('圆桌骨架加载失败，已切换为平面画像', error)
     }
   }
 })
@@ -1582,15 +1625,7 @@ watch(() => props.roles, () => {
 watch(() => [props.cameraMode, props.sceneKey], ([nextMode]) => {
   if (webglFallback.value) return
   if (flyInActive.value && cameraTween?.isCinematicDive) {
-    const target = cameraPresetForMode(props.cameraMode)
-    cameraTween.toAzimuth = target.azimuth
-    cameraTween.toRadius = target.radius
-    cameraTween.toY = target.y
-    cameraTween.toTargetX = target.targetX
-    cameraTween.toTargetY = target.targetY
-    cameraTween.toTargetZ = target.targetZ
-    cameraTween.toFov = target.fov
-    cameraTween.shuttleCurve = buildShuttleCurve(target)
+    retargetFlyIn(cameraTween)
     return
   }
   if (nextMode === 'role-inspect') {
@@ -1648,7 +1683,7 @@ onUnmounted(() => {
     renderer.domElement.removeEventListener('pointerdown', onPointerDown)
     renderer.domElement.removeEventListener('pointerup', onPointerUp)
     renderer.domElement.removeEventListener('pointermove', onPointerMove)
-    disposeObject(scene, false)
+    disposeObject(scene)
     if (whitePersonTemplate) disposeObject(whitePersonTemplate.object, false)
     roomPanorama.dispose()
     renderer.dispose()
@@ -1673,7 +1708,7 @@ onUnmounted(() => {
     aria-label="师生研讨圆桌舞台"
   >
     <!-- High-Craft 2D Architectural Seminar Room Fallback (Zero-Error when WebGL is unavailable) -->
-    <div v-if="webglFallback" class="rt-fallback-stage" :class="{ 'is-setup-invite': cameraMode === 'setup-invite' }">
+    <div v-if="webglFallback" class="rt-fallback-stage" :class="{ 'is-setup-invite': cameraMode === 'setup-invite' || cameraMode === 'student-third-person' }">
       <div class="rt-fallback-canvas-wrap">
         <svg class="rt-fallback-svg" viewBox="0 0 500 400" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
           <defs>
@@ -1912,7 +1947,6 @@ onUnmounted(() => {
 
     <!-- Native 3D WebGL Roundtable Overlays -->
     <template v-else>
-      <div v-if="modelLoadError" class="roundtable-model-error" role="status">人物暂时无法显示，请刷新重试</div>
       <div v-if="flyInActive" class="cinematic-flyin-vignette" aria-hidden="true" />
       <svg class="roundtable-connectors" :class="{ 'is-settled': introSettled }" aria-hidden="true">
         <line
