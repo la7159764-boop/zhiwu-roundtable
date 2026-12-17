@@ -805,7 +805,7 @@ function syncHeaderAndStage() {
   const shouldCondenseStage = swimlaneOpen.value || (!isDesktop.value && mobileSheetOpen.value)
   const cameraMode = inspectedRoleId.value && !shouldCondenseStage
     ? 'role-inspect'
-    : !shouldCondenseStage && !completed.value && (latestTurn.value || thinkingRoleId.value)
+    : !shouldCondenseStage && !finished && (latestTurn.value || thinkingRoleId.value)
       ? 'meeting-focus'
       : 'overview'
 

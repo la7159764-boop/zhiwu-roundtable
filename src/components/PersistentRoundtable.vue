@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue'
+import { computed, defineAsyncComponent, onUnmounted, ref } from 'vue'
+import { Capacitor } from '@capacitor/core'
 import type { RoleSnapshot } from '../domain/interview'
 import {
   stageState,
@@ -10,8 +11,17 @@ import {
   triggerStageSelectRole,
 } from '../services/stageState'
 import ParticipantEditDialog from './ParticipantEditDialog.vue'
+import MobileRoundtable from './MobileRoundtable.vue'
 
 const RoundtableScene = defineAsyncComponent(() => import('./RoundtableScene.vue'))
+// The native app, phone preview and mobile browsers never need the Three.js chunk.
+const phone = window.matchMedia('(max-width: 959px), (pointer: coarse)')
+const mobile = ref(Capacitor.isNativePlatform() || phone.matches)
+function updateViewport() {
+  mobile.value = Capacitor.isNativePlatform() || phone.matches
+}
+phone.addEventListener('change', updateViewport)
+onUnmounted(() => phone.removeEventListener('change', updateViewport))
 
 const dragActive = ref(false)
 const participantDialog = ref<InstanceType<typeof ParticipantEditDialog>>()
@@ -72,11 +82,13 @@ function handleSelectRole(role: RoleSnapshot) {
       @dragleave="onDragLeave"
       @drop="onDrop"
     >
+      <MobileRoundtable v-if="mobile" @select="handleSelectRole" />
       <RoundtableScene
+        v-else
         :roles="stageState.roles"
         :scene-key="stageState.sceneKey"
         :camera-mode="stageState.cameraMode"
-        :active-role-id="stageState.activeRoleId"
+        :active-role-id="stageState.inspectedRoleId ?? stageState.activeRoleId"
         :thinking-role-id="stageState.thinkingRoleId"
         :link-from-role-id="stageState.linkFromRoleId"
         :link-to-role-id="stageState.linkToRoleId"

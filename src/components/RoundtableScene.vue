@@ -7,7 +7,7 @@ import { ArrowRight, FileText, Stop, VolumeHigh } from 'reicon-vue'
 import campusURL from '../assets/seminar/hunnan.png'
 import roomURL from '../assets/seminar/seminar-room.webp'
 import type { RoleSnapshot } from '../domain/interview'
-import { avatarImage } from '../services/avatars'
+import { avatarImage, portraitKey } from '../services/avatars'
 import { getActionBadge, getRoleTheme, type RoleThemeProfile } from '../services/roleTheme'
 import {
   finishCinematicFlyIn,
@@ -175,6 +175,8 @@ const fallbackDialogueArc = computed(() => {
 })
 
 interface CharacterRig extends Performer {
+  portrait: string
+  fromSeat?: { x: number, z: number, yaw: number, time: number }
   group: THREE.Group
   seatPos: THREE.Vector3
   baseRotY: number
@@ -187,6 +189,7 @@ interface CharacterRig extends Performer {
 }
 
 const people = new Map<string, CharacterRig>()
+const departing = new Map<CharacterRig, { time: number, scale: number }>()
 
 interface CameraPreset {
   azimuth: number
@@ -455,14 +458,18 @@ function createRealisticTable(): THREE.Group {
 }
 
 // Role-differentiated architectural figure seated at ergonomic chair with persona accent trim & nameplate.
-function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): CharacterRig {
+function seatPosition(index: number, total: number) {
   // Keep the near pair out of the sightlines to the far seats, even at six.
   const span = [0, 0, 1.55, 2.68, 3.12, 3.46, 3.86][total] ?? Math.PI * 1.26
   const angle = Math.PI + (total === 1 ? 0 : (0.5 - index / (total - 1)) * span)
   const seatRadius = 0.975
   const seatPos = new THREE.Vector3(Math.sin(angle) * seatRadius, 0, Math.cos(angle) * seatRadius)
   const baseRotY = Math.atan2(-seatPos.x, 0.22 - seatPos.z)
+  return { seatPos, baseRotY }
+}
 
+function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): CharacterRig {
+  const { seatPos, baseRotY } = seatPosition(index, total)
   const theme = themeForRole(role)
   const accentColor = new THREE.Color(theme.accent)
 
@@ -666,6 +673,7 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
   group.add(glassCup)
 
   return {
+    portrait: portraitKey(role),
     group,
     seatPos,
     baseRotY,
@@ -851,24 +859,34 @@ function syncDialogueArc() {
 
 function rebuildPeople() {
   if (!peopleGroup || !whitePersonTemplate) return
-  const prevState = new Map<string, { enteredAt: number; lookYaw: number }>()
-  for (const [id, entry] of people) {
-    prevState.set(id, { enteredAt: entry.enteredAt, lookYaw: entry.lookYaw })
-    disposeObject(entry.group)
-    peopleGroup.remove(entry.group)
-  }
-  people.clear()
-
   const now = performance.now()
-  props.roles.forEach((role, index) => {
-    const rig = createPersonAtSeat(role, index, props.roles.length)
-    const prev = prevState.get(role.id)
-    if (prev) {
-      rig.enteredAt = prev.enteredAt
-      rig.lookYaw = prev.lookYaw
+  for (const [id, entry] of people) {
+    if (props.roles.some(role => role.id === id && portraitKey(role) === entry.portrait)) continue
+    people.delete(id)
+    if (reducedMotion.matches || !stageState.visible || document.hidden) {
+      disposeObject(entry.group)
+      peopleGroup.remove(entry.group)
     } else {
-      rig.enteredAt = now
+      // Hold the cache reference until the outgoing character has left the frame.
+      departing.set(entry, { time: now, scale: entry.group.scale.x })
+      entry.group.userData.roleId = undefined
     }
+  }
+
+  props.roles.forEach((role, index) => {
+    const seated = people.get(role.id)
+    if (seated) {
+      const { seatPos, baseRotY } = seatPosition(index, props.roles.length)
+      if (!seatPos.equals(seated.seatPos)) {
+        const { x, z } = seated.group.position
+        seated.fromSeat = { x, z, yaw: seated.group.rotation.y, time: now }
+        seated.seatPos.copy(seatPos)
+        seated.baseRotY = baseRotY
+      }
+      return
+    }
+    const rig = createPersonAtSeat(role, index, props.roles.length)
+    rig.enteredAt = now
     peopleGroup.add(rig.group)
     people.set(role.id, rig)
   })
@@ -909,7 +927,7 @@ function cameraPresetForMode(mode: StageCameraMode): CameraPreset {
   }
 
   if (mode === 'meeting-focus') {
-    const focalId = props.activeRoleId ?? props.thinkingRoleId
+    const focalId = ttsState.speakingRoleId ?? props.activeRoleId ?? props.thinkingRoleId
     const focal = focalId ? people.get(focalId) : undefined
     if (focal) {
       const partnerId = props.linkFromRoleId && props.linkFromRoleId !== focalId
@@ -1090,13 +1108,13 @@ function updateLabels() {
   for (const role of props.roles) {
     const rig = people.get(role.id)
     if (!rig) continue
-    anchor.set(rig.seatPos.x, 1.32, rig.seatPos.z)
+    anchor.set(rig.group.position.x, 1.32, rig.group.position.z)
     anchor.project(renderCamera)
     const headX = Math.round((anchor.x * 0.5 + 0.5) * width)
     const headY = Math.round((-anchor.y * 0.5 + 0.5) * height)
     const hidden = Math.abs(anchor.z) > 1 || Math.abs(anchor.x) > 1 || Math.abs(anchor.y) > 1
 
-    anchor.set(rig.seatPos.x, 1.19, rig.seatPos.z)
+    anchor.set(rig.group.position.x, 1.19, rig.group.position.z)
     anchor.project(renderCamera)
     const templeX = Math.round((anchor.x * 0.5 + 0.5) * width)
     const templeY = Math.round((-anchor.y * 0.5 + 0.5) * height)
@@ -1309,6 +1327,18 @@ function animate(time: number) {
 
   const effectiveSpeakerId = ttsState.speakingRoleId ?? props.activeRoleId
 
+  for (const [rig, exit] of departing) {
+    const t = reducedMotion.matches ? 1 : THREE.MathUtils.clamp((time - exit.time) / 280, 0, 1)
+    rig.group.scale.setScalar(exit.scale * (1 - t * t))
+    rig.group.position.copy(rig.seatPos).multiplyScalar(1 + t * .42)
+    if (t === 1) {
+      peopleGroup.remove(rig.group)
+      disposeObject(rig.group)
+      departing.delete(rig)
+      campusSkins.prune()
+    }
+  }
+
   for (const [roleId, rig] of people) {
     const action = resolveAction(roleId, rig, time)
     const emotion = props.roleEmotions[roleId] ?? 'neutral'
@@ -1330,11 +1360,21 @@ function animate(time: number) {
       delta,
     )
 
-    const entryProgress = reducedMotion.matches ? 1 : Math.min(1, Math.max(0, (time - rig.enteredAt) / 560))
+    const entryProgress = reducedMotion.matches ? 1 : Math.min(1, Math.max(0, (time - rig.enteredAt) / 450))
     const entryEase = 1 - Math.pow(1 - entryProgress, 3)
-    rig.group.position.y = (1 - entryEase) * -0.055
-    const entryScale = 0.955 + entryEase * 0.045
-    rig.group.scale.setScalar(entryScale)
+    rig.group.scale.setScalar(.62 + entryEase * .38)
+    if (rig.fromSeat) {
+      const from = rig.fromSeat
+      const mix = reducedMotion.matches ? 1 : THREE.MathUtils.smoothstep(time - from.time, 0, 420)
+      rig.group.position.set(from.x, 0, from.z).lerp(rig.seatPos, mix)
+      rig.group.position.setLength(rig.seatPos.length())
+      rig.group.rotation.y = THREE.MathUtils.lerp(from.yaw, rig.baseRotY, mix)
+      if (mix === 1) rig.fromSeat = undefined
+    } else if (entryEase < 1) {
+      rig.group.position.copy(rig.seatPos).multiplyScalar(1 + .4 * (1 - entryEase))
+    } else {
+      rig.group.position.copy(rig.seatPos)
+    }
 
     let targetYaw = 0
     const partnerId = effectiveSpeakerId && effectiveSpeakerId !== roleId
@@ -1635,7 +1675,7 @@ watch(() => [props.cameraMode, props.sceneKey], ([nextMode]) => {
   syncDialogueArc()
 })
 
-watch(() => [props.activeRoleId, props.thinkingRoleId, props.linkFromRoleId, props.linkToRoleId, props.speechBubble?.turnId], () => {
+watch(() => [props.activeRoleId, ttsState.speakingRoleId, props.thinkingRoleId, props.linkFromRoleId, props.linkToRoleId, props.speechBubble?.turnId], ([active, voice], [lastActive, lastVoice]) => {
   if (webglFallback.value) return
   syncDialogueArc()
   if (flyInActive.value || !camera || !controls) return
@@ -1644,8 +1684,9 @@ watch(() => [props.activeRoleId, props.thinkingRoleId, props.linkFromRoleId, pro
     startCameraTransition(840, false)
     return
   }
-  if (props.cameraMode === 'meeting-focus' && performance.now() > userOrbitCooldownUntil) {
-    startCameraTransition(1160, false)
+  if (props.cameraMode === 'meeting-focus' && !isUserDragging &&
+      (active !== lastActive || voice !== lastVoice || performance.now() > userOrbitCooldownUntil)) {
+    startCameraTransition(570, false)
   }
 })
 
@@ -1690,6 +1731,7 @@ onUnmounted(() => {
     renderer.domElement.remove()
   }
   people.clear()
+  departing.clear()
   labelElements.clear()
   lineElements.clear()
 })

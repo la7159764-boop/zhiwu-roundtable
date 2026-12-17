@@ -280,6 +280,12 @@
   min-width: 0;
 }
 
+@media (max-width: 959px) {
+  .iv-stage-hud { flex-wrap: nowrap; }
+  .iv-case-switcher { flex: 1; }
+  .iv-case-pill { flex: 0 0 auto; }
+}
+
 .iv-case-switcher::-webkit-scrollbar {
   display: none;
 }
