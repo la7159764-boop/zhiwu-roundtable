@@ -14,6 +14,7 @@ import { headerState, triggerHeaderContextToggle } from './services/headerState'
 import { completeIntro, onboardingState } from './services/onboarding'
 import { closeDetail, observePlatform } from './services/platform'
 import { syncProjectsWithServer } from './services/projects'
+import { probeLiveBaseUrl } from './services/live'
 import {
   fetchMyProfile,
   fetchServerInfo,
@@ -83,13 +84,16 @@ function goProjects() {
 onMounted(() => {
   initTheme()
   void clearExpiredExports()
-  if (isServerMode.value) {
-    void fetchServerInfo().catch(() => {})
-    if (isServerAuthenticated.value) {
-      void fetchMyProfile().catch(() => {})
-      void syncProjectsWithServer().catch(() => {})
+  void (async () => {
+    await probeLiveBaseUrl().catch(() => '')
+    if (isServerMode.value) {
+      void fetchServerInfo().catch(() => {})
+      if (isServerAuthenticated.value) {
+        void fetchMyProfile().catch(() => {})
+        void syncProjectsWithServer().catch(() => {})
+      }
     }
-  }
+  })()
   void observePlatform((canGoBack) => {
     if (closeDetail()) return
     if (canGoBack) router.back()

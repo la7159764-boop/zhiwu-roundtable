@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import type { RoleSnapshot, Turn } from '../domain/interview'
+import type { HighlightSpan, RoleSnapshot, Turn } from '../domain/interview'
 import { defaultLocalCatalog } from './projects'
 
 export type StageCameraMode =
@@ -25,6 +25,8 @@ export type CharacterEmotion = 'neutral' | 'curious' | 'inspired' | 'warm' | 'fo
 export interface StageSpeechBubble {
   student: boolean
   highlights?: string[]
+  highlightSpans?: HighlightSpan[]
+  thinkingSummary?: string
   roleId: string
   roleName: string
   expertise?: string

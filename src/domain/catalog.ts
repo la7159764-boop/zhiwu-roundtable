@@ -14,6 +14,7 @@ const roleIds = z.array(z.string().min(1)).min(2).max(6)
 export const createSchema = z.object({
   caseId: z.string().min(1).optional(),
   projectId: z.string().min(1).max(120).optional(),
+  title: z.string().max(80).optional(),
   config: configSchema,
   roleIds,
   orchestratorEnabled: z.boolean().optional(),
@@ -32,7 +33,7 @@ export const catalogSchema = z.object({
 
 export type Catalog = z.infer<typeof catalogSchema>
 export type CreateSession = z.infer<typeof createSchema>
-type FieldName = keyof InterviewConfig
+type FieldName = keyof Catalog['fields']
 
 export function catalogErrors(catalog: Catalog, config: InterviewConfig, selection: string[]) {
   const errors: Record<string, string> = {}

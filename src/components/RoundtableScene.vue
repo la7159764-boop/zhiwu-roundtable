@@ -1981,7 +1981,7 @@ onUnmounted(() => {
             class="rt-bubble-body-hit"
             @click="emit('bubbleClick', speechBubble)"
           >
-            <SpeechBlocks class="rt-bubble-text" preview="stage" :student="speechBubble.student" :highlights="speechBubble.highlights" :text="speechBubble.text" />
+            <SpeechBlocks class="rt-bubble-text" preview="stage" :student="speechBubble.student" :highlights="speechBubble.highlightSpans?.length ? speechBubble.highlightSpans : speechBubble.highlights" :text="speechBubble.text" />
           </button>
 
           <button
@@ -2120,7 +2120,7 @@ onUnmounted(() => {
               class="rt-bubble-body-hit"
               @click="emit('bubbleClick', speechBubble)"
             >
-              <SpeechBlocks class="rt-bubble-text" preview="stage" :student="speechBubble.student" :highlights="speechBubble.highlights" :text="speechBubble.text" />
+              <SpeechBlocks class="rt-bubble-text" preview="stage" :student="speechBubble.student" :highlights="speechBubble.highlightSpans?.length ? speechBubble.highlightSpans : speechBubble.highlights" :text="speechBubble.text" />
             </button>
 
             <button

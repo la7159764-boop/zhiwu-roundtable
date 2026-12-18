@@ -26,9 +26,9 @@ import {
   X,
 } from 'reicon-vue'
 import AppIcon from '../../components/AppIcon.vue'
-import HighlightText from '../../components/HighlightText.vue'
 import EvidenceDialog from '../../components/EvidenceDialog.vue'
 import EvidenceLinks from '../../components/EvidenceLinks.vue'
+import HighlightText from '../../components/HighlightText.vue'
 import LiquidComposer from '../../components/LiquidComposer.vue'
 import MetaballLoader from '../../components/MetaballLoader.vue'
 import ProgressDetails from '../../components/ProgressDetails.vue'
@@ -39,7 +39,13 @@ import type { Evidence, RoleSnapshot, Turn } from '../../domain/interview'
 import { avatarImage } from '../../services/avatars'
 import { getTurnReaction, toggleTurnReaction } from '../../services/feedback'
 import { headerState, setHeaderContextToggle } from '../../services/headerState'
-import { getLiveEvidence, LiveError, liveMessage, submitLiveSupplement } from '../../services/live'
+import {
+  getLiveEvidence,
+  getThinkingSummaryPref,
+  LiveError,
+  liveMessage,
+  setThinkingSummaryPref,
+} from '../../services/live'
 import { recordLastRoundtable } from '../../services/onboarding'
 import { online } from '../../services/platform'
 import {
@@ -101,7 +107,7 @@ const router = useRouter()
 const replay = computed(() => (props.mode === 'replay' ? findReplayCase(props.id) : undefined))
 const localSim = computed(() => (props.mode === 'local' ? getLocalSimulation(props.id) : undefined))
 const live = useLiveInterview(computed(() => (props.mode === 'live' ? props.id : undefined)))
-const { warning, loading, resuming } = live
+const { warning, loading, resuming, pausing, followingUp, isPaused } = live
 
 const snapshot = computed(() => {
   if (replay.value) return replayFrame(replay.value)
@@ -174,6 +180,13 @@ const inspectedRoleId = ref<string | null>(null)
 const focusedRoleTurnId = ref<string | null>(null)
 const transcriptFilterRoleId = ref<string | null>(null)
 const targetMentionRoleId = ref<string | null>(null)
+const showThinkingSummary = ref<boolean>(getThinkingSummaryPref(props.id))
+
+function toggleThinkingDisplay() {
+  showThinkingSummary.value = !showThinkingSummary.value
+  setThinkingSummaryPref(showThinkingSummary.value)
+  setThinkingSummaryPref(showThinkingSummary.value, props.id)
+}
 
 const evidenceDialog = ref<InstanceType<typeof EvidenceDialog>>()
 const streamScrollEl = ref<HTMLElement>()
@@ -241,26 +254,29 @@ function clearSupplementNoticeTimer() {
 }
 
 const canSubmitLiveSupplement = computed(() =>
-  props.mode === 'live' && ['queued', 'running'].includes(snapshot.value?.status ?? ''),
+  props.mode === 'live' && Boolean(snapshot.value) && snapshot.value?.status !== 'failed',
 )
 
 const waitingForLive = computed(() =>
   props.mode === 'live' && Boolean(snapshot.value)
-  && ['queued', 'running'].includes(snapshot.value?.status ?? '') && online.value,
+  && ['queued', 'running'].includes(snapshot.value?.status ?? '') && !isPaused.value && online.value,
 )
 
 const liveStatus = computed(() => {
   const snap = snapshot.value
+  if (followingUp.value) return '正在发送追问并生成导师回应…'
+  if (pausing.value) return '正在暂停会议…'
+  if (isPaused.value) return '会议已暂停 · 可指定导师追问或继续会议'
   if (snap?.status === 'queued') return '正在排队启动圆桌…'
   if (snap?.status === 'running') {
     if (snap.progress.completedRounds !== undefined) {
       const currentRound = Math.min(snap.config.maxTurns, Math.max(1, snap.progress.currentRound || 1))
       return `第 ${currentRound} / ${snap.config.maxTurns} 轮讨论中…`
     }
-    return '正在推演下一轮…'
+    return `第 ${snap.turns.length} / ${snap.config.maxTurns} 轮推演中…`
   }
   if (snap?.status === 'failed') return snap.failure?.message || '本次生成中途中断'
-  if (snap?.status === 'completed') return '圆桌已完成'
+  if (snap?.status === 'completed') return '圆桌已完成 · 仍可继续追问或查看结案报告'
   return ''
 })
 
@@ -315,6 +331,8 @@ const activeSpeechBubble = computed<StageSpeechBubble | null>(() => {
     evidenceCount: evIds.length,
     evidenceIds: evIds,
     firstEvidenceLabel: firstEv?.label,
+    highlightSpans: turn.highlightSpans,
+    thinkingSummary: turn.thinkingSummary,
   }
 })
 
@@ -660,30 +678,45 @@ function sendFollowUp(explicitText?: string, directive?: ControlDirective) {
   activeTab.value = 'stream'
 }
 
+async function handleLivePause() {
+  if (props.mode !== 'live' || !online.value || isPaused.value || pausing.value) return
+  clearSupplementNoticeTimer()
+  supplementError.value = false
+  const ok = await live.pauseSession('用户暂停并准备追问')
+  if (ok) {
+    supplementNotice.value = '会议已暂停：可选择「自动安排」或指定任意导师发起追问，也可以随时点击「继续会议」。'
+  }
+}
+
+async function handleLiveResume() {
+  if (props.mode !== 'live' || !online.value || resuming.value) return
+  clearSupplementNoticeTimer()
+  supplementError.value = false
+  supplementNotice.value = ''
+  await live.resume()
+}
+
 async function sendLiveSupplement(explicitText?: string) {
-  if (!canSubmitLiveSupplement.value || supplementSubmitting.value) return
+  if (!canSubmitLiveSupplement.value || supplementSubmitting.value || followingUp.value) return
   const raw = (explicitText ?? supplementInput.value).trim()
   if (!raw) return
   if (!online.value) {
     supplementError.value = true
-    supplementNotice.value = '当前处于离线状态，联网后可补充信息。'
+    supplementNotice.value = '当前处于离线状态，联网后可发起追问。'
     return
   }
   const targetRole = targetMentionRole.value
-  const payloadText = targetRole && !raw.includes('@')
-    ? `@${shortRoleName(targetRole.name)} ${raw}`
-    : raw
   supplementSubmitting.value = true
   supplementError.value = false
   clearSupplementNoticeTimer()
   try {
-    const res = await submitLiveSupplement(props.id, payloadText)
+    await live.sendFollowup(raw, targetRole?.id)
     if (!explicitText) supplementInput.value = ''
     targetMentionRoleId.value = null
+    activeTab.value = 'stream'
     supplementNotice.value = targetRole
-      ? `已定向 @${shortRoleName(targetRole.name)} 补充至第 ${res.round} 轮，导师团将重新评估…`
-      : `已补充信息至第 ${res.round} 轮，导师将从第一位重新评估…`
-    live.refresh()
+      ? `已定向 @${shortRoleName(targetRole.name)} 追问并收到最新回应。`
+      : '已发送追问，系统已自动安排最匹配导师完成回应。'
     supplementNoticeTimer = window.setTimeout(() => {
       supplementNotice.value = ''
     }, 6000)
@@ -851,11 +884,13 @@ const composerPlaceholder = computed(() => {
   if (targetMentionRole.value) {
     const name = shortRoleName(targetMentionRole.value.name)
     return props.mode === 'live'
-      ? `轮中定向补充给 @${name}（不加轮数，导师团将重新评估）…`
+      ? `定向追问 @${name}（回车发送，后端将由该导师优先回应）…`
       : `定向追问 @${name}（回车发送，支持多轮持续探讨）…`
   }
   return props.mode === 'live'
-    ? '轮中补充新条件或 @点名导师（不加轮数，重新评估）…'
+    ? (isPaused.value
+        ? '会议已暂停，输入追问并点选「自动安排」或指定导师回应…'
+        : '输入追问或补充新约束（如每周时长/资源限制），支持指定导师回应…')
     : '输入追问继续圆桌讨论，或点上方控场胶囊…'
 })
 
@@ -927,6 +962,7 @@ watch([() => props.id, () => props.mode], () => {
   targetMentionRoleId.value = null
   transcriptFilterRoleId.value = null
   inspectedRoleId.value = null
+  showThinkingSummary.value = getThinkingSummaryPref(props.id)
   clearSupplementNoticeTimer()
 })
 
@@ -1025,13 +1061,14 @@ onUnmounted(() => {
       </div>
 
       <!-- Mobile Half-Height Role Inspector Drawer (when tapping 3D character on mobile) -->
-      <Transition name="sheet-up">
-        <aside
-          v-if="!isDesktop && inspectedRole && !mobileSheetOpen"
-          class="role-inspector-drawer iv-role-drawer liquid-glass-sheet"
-          :style="roleCardStyle(inspectedRole)"
-          aria-label="角色画像与发言详情"
-        >
+      <Teleport to="body">
+        <Transition name="sheet-up">
+          <aside
+            v-if="!isDesktop && inspectedRole && !mobileSheetOpen"
+            class="role-inspector-drawer iv-role-drawer liquid-glass-sheet"
+            :style="roleCardStyle(inspectedRole)"
+            aria-label="角色画像与发言详情"
+          >
           <div class="role-drawer-head">
             <div class="role-drawer-identity">
               <span class="iv-avatar-ring">
@@ -1136,7 +1173,13 @@ onUnmounted(() => {
                       </button>
                     </div>
                   </div>
-                  <SpeechBlocks class="role-turn-text" :student="inspectedRole.type === 'student'" :highlights="turn.highlights" :text="turn.text" />
+                  <SpeechBlocks
+                    class="role-turn-text"
+                    :student="inspectedRole.type === 'student'"
+                    :highlight-spans="turn.highlightSpans"
+                    :highlights="turn.highlights"
+                    :text="turn.text"
+                  />
                   <EvidenceLinks
                     v-if="turn.decision.evidenceIds.length"
                     :ids="turn.decision.evidenceIds"
@@ -1170,14 +1213,16 @@ onUnmounted(() => {
           </div>
         </aside>
       </Transition>
+      </Teleport>
 
       <!-- Desktop Permanent Right Workbench / Mobile Fullscreen Interactive Sheet -->
-      <aside
-        v-if="isDesktop || mobileSheetOpen"
-        class="desktop-right-panel iv-workbench liquid-glass-sheet"
-        :class="{ 'is-mobile-sheet': !isDesktop }"
-        aria-label="圆桌实时工作区"
-      >
+      <Teleport to="body" :disabled="isDesktop">
+        <aside
+          v-if="isDesktop || mobileSheetOpen"
+          class="desktop-right-panel iv-workbench liquid-glass-sheet"
+          :class="{ 'is-mobile-sheet': !isDesktop }"
+          aria-label="圆桌实时工作区"
+        >
         <!-- Workbench Top Tab Header -->
         <header class="iv-wb-header">
           <div class="iv-wb-tabs" role="tablist" aria-label="圆桌视角切换">
@@ -1218,6 +1263,17 @@ onUnmounted(() => {
           </div>
 
           <div class="iv-wb-header-actions">
+            <button
+              type="button"
+              class="iv-thinking-toggle-pill"
+              :class="{ 'is-active': showThinkingSummary }"
+              :aria-pressed="showThinkingSummary"
+              title="切换是否展开导师思考摘要与调度依据"
+              @click="toggleThinkingDisplay"
+            >
+              <AppIcon :icon="Lightbulb" />
+              <span>思考摘要</span>
+            </button>
             <button
               type="button"
               class="iv-wb-icon-btn"
@@ -1332,7 +1388,7 @@ onUnmounted(() => {
                     </button>
                   </div>
                 </div>
-                <p class="role-turn-text"><HighlightText :text="turn.text" /></p>
+                <p class="role-turn-text"><HighlightText :text="turn.text" :highlights="turn.highlightSpans?.length ? turn.highlightSpans : turn.highlights" /></p>
                 <EvidenceLinks
                   v-if="turn.decision.evidenceIds.length"
                   :ids="turn.decision.evidenceIds"
@@ -1461,6 +1517,8 @@ onUnmounted(() => {
                 <SpeechBlocks
                   :text="turn.text"
                   :student="roles.get(turn.roleId)?.type === 'student'"
+                  :highlight-spans="turn.highlightSpans"
+                  :highlights="turn.highlights"
                 />
               </div>
 
@@ -1487,29 +1545,35 @@ onUnmounted(() => {
                 @open="(ev, evt) => openEvidence(ev, evt, turn)"
               />
 
-              <!-- Compact Persona-Gate Scheduling Trace Bar (expandable) -->
+              <!-- Compact Persona-Gate Scheduling & Thinking Summary Trace Bar -->
               <div
-                v-if="turn.decision.reason"
+                v-if="turn.thinkingSummary || turn.decision.reason"
                 class="iv-gate-mini"
-                :class="{ 'is-emotion': parseSpeakerGateReason(turn.decision.reason).emotionEscalated }"
+                :class="{
+                  'is-emotion': parseSpeakerGateReason(turn.decision.reason).emotionEscalated,
+                  'is-thinking-open': showThinkingSummary,
+                }"
               >
                 <button
                   type="button"
                   class="iv-gate-mini-toggle"
                   data-turn-detail
-                  :aria-expanded="selectedTurn === turn.id"
+                  :aria-expanded="showThinkingSummary || selectedTurn === turn.id"
                   @click="toggleDetails(turn.id)"
                 >
                   <AppIcon :icon="Lightbulb" />
                   <span class="iv-gate-mini-summary">
-                    {{ parseSpeakerGateReason(turn.decision.reason).triggerSummary }}
+                    {{ turn.thinkingSummary || parseSpeakerGateReason(turn.decision.reason).triggerSummary }}
                   </span>
-                  <span class="iv-gate-more">{{ selectedTurn === turn.id ? '收起' : '调度详情' }}</span>
+                  <span class="iv-gate-more">{{ (showThinkingSummary || selectedTurn === turn.id) ? '收起' : '调度详情' }}</span>
                 </button>
 
                 <Transition name="fade-slide">
-                  <div v-if="selectedTurn === turn.id" class="iv-gate-expanded">
-                    <p class="iv-gate-raw">{{ turn.decision.reason }}</p>
+                  <div v-if="showThinkingSummary || selectedTurn === turn.id" class="iv-gate-expanded">
+                    <p v-if="turn.thinkingSummary" class="iv-thinking-summary-line">
+                      <strong>思考摘要：</strong>{{ turn.thinkingSummary }}
+                    </p>
+                    <p v-if="turn.decision.reason" class="iv-gate-raw">{{ turn.decision.reason }}</p>
                     <div
                       v-if="parseSpeakerGateReason(turn.decision.reason).skippedRoles.length"
                       class="iv-gate-skip-row"
@@ -1577,6 +1641,11 @@ onUnmounted(() => {
                 </template>
               </div>
             </article>
+
+            <div v-if="snapshot.convergenceNote" class="iv-convergence-banner" role="status">
+              <AppIcon :icon="Sparkles" />
+              <span>{{ snapshot.convergenceNote }}</span>
+            </div>
 
             <div v-if="!filteredTranscriptTurns.length" class="iv-empty-list">
               <p>当前筛选角色尚未发言，可点击「全部」或推进下一轮。</p>
@@ -1666,7 +1735,12 @@ onUnmounted(() => {
                     <span>第 {{ turnRoundNum(t) }} 轮 · {{ t.topic }}</span>
                     <button type="button" class="iv-link-mini" @click="jumpToTurn(t.id)">定位原话</button>
                   </div>
-                  <p class="iv-compare-point-text"><HighlightText :text="t.text" /></p>
+                  <p class="iv-compare-point-text">
+                    <HighlightText
+                      :text="t.text"
+                      :highlights="t.highlightSpans?.length ? t.highlightSpans : t.highlights"
+                    />
+                  </p>
                 </div>
               </div>
               <p v-else class="iv-compare-empty">本轮暂处于旁听状态，待触发相关画像议题或由你 @点名 切入。</p>
@@ -1736,7 +1810,7 @@ onUnmounted(() => {
                 :class="{ 'is-active': targetMentionRoleId === null }"
                 @click="targetMentionRoleId = null"
               >
-                全体评估
+                {{ mode === 'live' ? '自动安排' : '全体评估' }}
               </button>
               <button
                 v-for="teacher in teacherRoles"
@@ -1861,23 +1935,60 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- Live Mode Active Supplement Composer -->
+          <!-- Live Mode Pause / Follow-up / Resume & Completed Composer -->
           <div v-else-if="canSubmitLiveSupplement" class="meeting-live-dock">
+            <div class="iv-live-control-row">
+              <span
+                class="ppc-glass-chip meeting-live-chip"
+                :class="{ 'is-paused': isPaused }"
+                role="status"
+              >
+                <MetaballLoader v-if="waitingForLive || followingUp" :size="16" :speed="1.2" />
+                <span>{{ (waitingForLive || isPaused || completed || followingUp || pausing) ? liveStatus : '联网后继续同步' }}</span>
+              </span>
+
+              <div class="iv-live-control-btns">
+                <button
+                  v-if="snapshot.status === 'running' && !isPaused"
+                  type="button"
+                  class="ppc-glass-chip iv-pause-btn"
+                  :disabled="pausing || followingUp || !online"
+                  @click="handleLivePause"
+                >
+                  <AppIcon :icon="Pause" />
+                  <span>{{ pausing ? '暂停中…' : '暂停并追问' }}</span>
+                </button>
+
+                <button
+                  v-if="isPaused"
+                  type="button"
+                  class="btn btn-primary iv-btn-sm"
+                  :disabled="resuming || followingUp || !online"
+                  @click="handleLiveResume"
+                >
+                  <AppIcon :icon="Play" />
+                  <span>{{ resuming ? '继续中…' : '继续会议' }}</span>
+                </button>
+
+                <RouterLink
+                  v-if="completed"
+                  class="btn btn-primary iv-btn-sm"
+                  :to="{ name: 'result', params: { mode, id } }"
+                >
+                  <span>查看结案报告</span>
+                  <AppIcon :icon="ArrowRight" />
+                </RouterLink>
+              </div>
+            </div>
+
             <LiquidComposer
               v-model="supplementInput"
               :placeholder="composerPlaceholder"
-              submit-aria-label="发送轮中补充信息"
-              :disabled="supplementSubmitting || !online"
+              submit-aria-label="发送追问"
+              :disabled="supplementSubmitting || followingUp || !online"
               :rows="1"
               @submit="() => sendLiveSupplement()"
-            >
-              <template #left>
-                <span class="ppc-glass-chip meeting-live-chip" role="status">
-                  <MetaballLoader v-if="waitingForLive" :size="16" :speed="1.2" />
-                  <span>{{ waitingForLive ? liveStatus : '联网后继续同步' }}</span>
-                </span>
-              </template>
-            </LiquidComposer>
+            />
             <p
               v-if="supplementNotice"
               class="meeting-supplement-notice"
@@ -1888,7 +1999,7 @@ onUnmounted(() => {
             </p>
           </div>
 
-          <!-- Live Mode Completed -->
+          <!-- Live Mode Fallback Completed -->
           <div v-else-if="completed" class="meeting-dock-actions">
             <RouterLink class="btn btn-primary meeting-primary-btn" :to="{ name: 'result', params: { mode, id } }">
               <span>查看结案报告</span>
@@ -1897,6 +2008,7 @@ onUnmounted(() => {
           </div>
         </footer>
       </aside>
+      </Teleport>
 
       <!-- Mobile Compact Floating Bottom Dock (when mobileSheetOpen is false) -->
       <div
@@ -2004,23 +2116,56 @@ onUnmounted(() => {
           </template>
         </div>
 
-        <!-- Mobile Live Supplement -->
+        <!-- Mobile Live Pause / Follow-up / Resume -->
         <div v-else-if="canSubmitLiveSupplement" class="meeting-live-dock">
+          <div class="iv-live-control-row">
+            <span class="ppc-glass-chip meeting-live-chip" :class="{ 'is-paused': isPaused }" role="status">
+              <MetaballLoader v-if="waitingForLive || followingUp" :size="16" :speed="1.2" />
+              <span>{{ (waitingForLive || isPaused || completed || followingUp || pausing) ? liveStatus : '联网后继续同步' }}</span>
+            </span>
+
+            <div class="iv-live-control-btns">
+              <button
+                v-if="snapshot.status === 'running' && !isPaused"
+                type="button"
+                class="ppc-glass-chip iv-pause-btn"
+                :disabled="pausing || followingUp || !online"
+                @click="handleLivePause"
+              >
+                <AppIcon :icon="Pause" />
+                <span>{{ pausing ? '暂停中…' : '暂停并追问' }}</span>
+              </button>
+
+              <button
+                v-if="isPaused"
+                type="button"
+                class="btn btn-primary iv-btn-sm"
+                :disabled="resuming || followingUp || !online"
+                @click="handleLiveResume"
+              >
+                <AppIcon :icon="Play" />
+                <span>{{ resuming ? '继续中…' : '继续会议' }}</span>
+              </button>
+
+              <RouterLink
+                v-if="completed"
+                class="btn btn-primary iv-btn-sm"
+                :to="{ name: 'result', params: { mode, id } }"
+              >
+                <span>结案报告</span>
+                <AppIcon :icon="ArrowRight" />
+              </RouterLink>
+            </div>
+          </div>
+
           <LiquidComposer
             v-model="supplementInput"
             :placeholder="composerPlaceholder"
-            submit-aria-label="发送轮中补充信息"
-            :disabled="supplementSubmitting || !online"
+            submit-aria-label="发送追问"
+            :disabled="supplementSubmitting || followingUp || !online"
             :rows="1"
             @submit="() => sendLiveSupplement()"
-          >
-            <template #left>
-              <span class="ppc-glass-chip meeting-live-chip" role="status">
-                <MetaballLoader v-if="waitingForLive" :size="16" :speed="1.2" />
-                <span>{{ waitingForLive ? liveStatus : '联网后继续同步' }}</span>
-              </span>
-            </template>
-          </LiquidComposer>
+          />
           <p v-if="supplementNotice" class="meeting-supplement-notice" :class="{ 'is-error': supplementError }" role="status">
             {{ supplementNotice }}
           </p>
@@ -2149,7 +2294,12 @@ onUnmounted(() => {
                         @click="jumpToTurn(turn.id)"
                       >
                         <span class="swimlane-card-topic">{{ turn.topic }}</span>
-                        <span class="swimlane-card-text"><HighlightText :text="turn.text" /></span>
+                        <span class="swimlane-card-text">
+                          <HighlightText
+                            :text="turn.text"
+                            :highlights="turn.highlightSpans?.length ? turn.highlightSpans : turn.highlights"
+                          />
+                        </span>
                       </button>
                       <div v-if="turn.decision.evidenceIds.length" class="swimlane-ev-list">
                         <button

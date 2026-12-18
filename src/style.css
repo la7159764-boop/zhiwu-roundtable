@@ -1793,6 +1793,7 @@ h3 {
 
 .evidence-dialog,
 .participant-dialog {
+  z-index: 2000;
   width: min(440px, 100vw);
   max-width: 440px;
   max-height: 85dvh;

@@ -39,6 +39,7 @@ import {
 import { feedbackState, type SessionFeedback } from '../../services/feedback'
 import { resetHeaderState } from '../../services/headerState'
 import {
+  activeLiveBaseUrl,
   getLiveEvidence,
   getLiveExport,
   getLiveOrchestrator,
@@ -49,6 +50,7 @@ import {
   LiveError,
   liveMessage,
   prefetchLiveEvidence,
+  probeLiveBaseUrl,
   rememberLiveSnapshot,
   type OrchestratorTrace,
 } from '../../services/live'
@@ -56,6 +58,7 @@ import { closeDetail, foreground, online } from '../../services/platform'
 import { findProject, getLocalExport, getLocalSimulation, getLocalSnapshot } from '../../services/projects'
 import { findReplayCase, getReplayExport, jumpReplayToFrame, replayFrame } from '../../services/replay'
 import { getRoleTheme, type RoleThemeProfile } from '../../services/roleTheme'
+import { serverModeState } from '../../services/serverMode'
 import { configureStage } from '../../services/stageState'
 import { isDarkTheme } from '../../services/theme'
 import { stopSpeech, toggleSpeak, ttsState } from '../../services/tts'
@@ -148,6 +151,39 @@ const gradeText = computed(() => {
   return ['大一', '大二', '大三', '大四', '研一'][Math.max(0, Math.min(4, g - 1))] ?? `大${g}`
 })
 
+const effectiveWeeklyHours = computed(() => {
+  const override = result.value?.effectiveConstraints?.weeklyHours
+  if (typeof override === 'number' && Number.isFinite(override) && override > 0) return override
+  return snapshot.value?.config.weeklyHours ?? 8
+})
+
+const effectiveHoursOverridden = computed(() => {
+  const eff = result.value?.effectiveConstraints
+  if (!eff) return false
+  if (eff.hoursOverridden) return true
+  return (
+    typeof eff.weeklyHours === 'number' &&
+    snapshot.value?.config.weeklyHours !== undefined &&
+    Math.abs(eff.weeklyHours - snapshot.value.config.weeklyHours) >= 0.1
+  )
+})
+
+const displayConstraints = computed<string[]>(() => {
+  const out: string[] = []
+  const eff = result.value?.effectiveConstraints
+  for (const item of eff?.extraConstraints ?? []) {
+    if (item && !out.includes(item)) out.push(item)
+  }
+  for (const excluded of eff?.excludedResources ?? []) {
+    const label = `排除：${excluded}`
+    if (excluded && !out.includes(label)) out.push(label)
+  }
+  for (const base of snapshot.value?.config.constraints ?? []) {
+    if (base && !out.includes(base)) out.push(base)
+  }
+  return out
+})
+
 interface TeacherProfileView {
   role: RoleSnapshot
   shortName: string
@@ -192,6 +228,7 @@ const teacherById = computed(() => new Map(teachers.value.map((t) => [t.role.id,
 
 // Executive consensus summary for the envelope & consensus banner (NEVER openQuestions[0]!)
 const executiveConsensus = computed(() => {
+  if (result.value?.reportSummary?.coreThesis) return result.value.reportSummary.coreThesis
   const recs = result.value?.recommendations ?? []
   const synthesis = recs.find((r) => r.kind === 'model_inference')
   const factFirst = recs.find((r) => r.kind === 'fact')
@@ -457,6 +494,10 @@ async function loadResult(ticket = ++readGeneration) {
   loading.value = true
   message.value = ''
   try {
+    if (!activeLiveBaseUrl()) {
+      await probeLiveBaseUrl().catch(() => '')
+    }
+    if (ticket !== readGeneration) return
     const current = snapshot.value ?? await getLiveSnapshot(id)
     if (ticket !== readGeneration) return
     rememberLiveSnapshot(current)
@@ -495,7 +536,11 @@ async function loadResult(ticket = ++readGeneration) {
   }
 }
 
-watch([() => props.mode, () => props.id, online, foreground], () => { void loadResult() }, { immediate: true })
+watch(
+  [() => props.mode, () => props.id, online, foreground, () => serverModeState.mode, () => serverModeState.apiBaseUrl],
+  () => { void loadResult() },
+  { immediate: true },
+)
 
 function openEvidence(source: Evidence, event: MouseEvent, contextNote?: string) {
   const id = props.id
@@ -651,14 +696,14 @@ function printReport() {
     <div v-if="snapshot" class="result-persona-strip surface-card" aria-label="学生画像约束摘要">
       <div class="result-persona-main">
         <span class="result-persona-badge">
-          {{ snapshot.config.major }} · {{ gradeText }} · 每周 {{ snapshot.config.weeklyHours }} 小时
+          {{ snapshot.config.major }} · {{ gradeText }} · 每周 {{ effectiveWeeklyHours }} 小时<template v-if="effectiveHoursOverridden">（已按追问更新）</template>
         </span>
         <p v-if="snapshot.config.background" class="result-persona-bg">
           {{ snapshot.config.background }}
         </p>
       </div>
-      <div v-if="snapshot.config.constraints?.length || snapshot.config.courses?.length" class="result-persona-tags">
-        <span v-for="c in (snapshot.config.constraints ?? []).slice(0, 3)" :key="c" class="result-constraint-chip">
+      <div v-if="displayConstraints.length || snapshot.config.courses?.length" class="result-persona-tags">
+        <span v-for="c in displayConstraints.slice(0, 4)" :key="c" class="result-constraint-chip">
           约束：{{ c }}
         </span>
         <span v-for="course in (snapshot.config.courses ?? []).slice(0, 4)" :key="course" class="result-course-chip">
@@ -694,7 +739,15 @@ function printReport() {
         <div class="consensus-divergence-banner surface-card">
           <div class="cd-block is-consensus">
             <span class="cd-label">核心共识与行动收敛</span>
-            <p class="cd-text"><HighlightText :text="executiveConsensus" /></p>
+            <p class="cd-text">
+              <HighlightText
+                :text="executiveConsensus"
+                :highlights="result.highlightSpans?.length ? result.highlightSpans : result.highlights"
+              />
+            </p>
+            <p v-if="snapshot.convergenceNote" class="meta-text" style="margin-top: 6px">
+              {{ snapshot.convergenceNote }}
+            </p>
           </div>
           <div class="cd-block is-divergence">
             <span class="cd-label">立场碰撞与关键认知转折</span>
@@ -925,7 +978,10 @@ function printReport() {
             </div>
 
             <h3 class="rec-card-headline">
-              <HighlightText :text="rec.item.text" />
+              <HighlightText
+                :text="rec.item.text"
+                :highlights="rec.item.highlightSpans?.length ? rec.item.highlightSpans : rec.item.highlights"
+              />
             </h3>
 
             <div v-if="rec.item.conditions.length" class="rec-conditions">
