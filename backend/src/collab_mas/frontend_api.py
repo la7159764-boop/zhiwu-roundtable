@@ -26,7 +26,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -43,7 +43,7 @@ from .models.registry import (
     is_server_mode,
     resolve_local_qwen_base_url,
 )
-from . import council
+from . import council, roundtable_quality as quality
 from .orchestrator_bridge import RoundtableOrchestratorBridge
 from .server_store import LepisPersonaCatalog, ServerStore
 
@@ -76,6 +76,11 @@ class InterviewConfigModel(BaseModel):
     constraints: list[str] | None = None
 
 
+    depth: Literal["brief", "standard", "deep", "简短", "标准", "深入"] | None = None
+    enableThinking: bool | None = None
+    modelProvider: str | None = None
+
+
 class CreateSessionModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -98,9 +103,28 @@ class ResumeModel(BaseModel):
     expectedVersion: int = Field(ge=1)
 
 
-class FollowupModel(ResumeModel):
+class PauseModel(BaseModel):
+    expectedVersion: int | None = Field(default=None, ge=1)
+    reason: str | None = Field(default=None, max_length=200)
+
+
+class FollowupModel(PauseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     message: str = Field(min_length=1, max_length=1000)
-    nextRoleId: str | None = Field(default=None, max_length=120)
+    nextRoleId: str | None = Field(default=None, max_length=100)
+
+
+class RecommendationProfile(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    major: str = Field(default="", max_length=80)
+    grade: int | str = 2
+    weeklyHours: float = Field(default=8, gt=0, le=80)
+    goal: str = Field(default="", max_length=1500)
+    background: str = Field(default="", max_length=3000)
+    text: str = Field(default="", max_length=3000)
+    courses: list[str] = Field(default_factory=list, max_length=25)
+    constraints: list[str] = Field(default_factory=list, max_length=25)
+    topK: int = Field(default=5, ge=1, le=20)
 
 
 class PauseAtBoundary(Exception):
@@ -374,11 +398,33 @@ class RoundtableAdapter:
             active_vec=active_vec, student_grades=grades, speaker_idx=speaker_idx,
             sub_round=sub_round, peer=peer,
         )
+        reply, selected = self._review_followup(persona, message, reply, selected)
         session.spoke_at[persona_id] = session.turn
         session.log.append({"role": "teacher", **reply})
         session.last_turn = [reply]
         self.engine._update_board(session, message, [reply])
         return reply, [] if reply.get("rule_fallback") else selected
+
+    def _review_followup(self, persona: Any, message: str, reply: dict, evidence: list[dict]) -> tuple[dict, list[dict]]:
+        if "学生最新约束（覆盖此前资料）：" not in message:
+            return reply, evidence
+        constraints = quality.extract_constraints(message)
+        issue = quality.feedback_issue(reply["text"], constraints)
+        if issue not in {"off_topic", "old_budget", "excluded_resource"}:
+            return reply, evidence
+        raw, _ = self.engine.generate(
+            f"你是{persona.name}，专长为{persona.title}。直接回答学生最新问题，先给任务、再给验收方法。"
+            "遵守最新时间和资源限制，避免未经核实的政策或条件。",
+            message,
+            max_new_tokens=225,
+        )
+        corrected = clean_reply(raw, persona, limit=360)
+        if not corrected or quality.feedback_issue(corrected, constraints):
+            raise ValueError("导师回应未满足学生最新约束。")
+        updated = {**reply, "text": corrected}
+        if "_vec" in reply:
+            updated["_vec"] = self.engine.embedder.encode([corrected])[0]
+        return updated, []
 
     def prepare_parallel_context(
         self,
@@ -447,7 +493,7 @@ class RoundtableAdapter:
             sub_round=sub_round,
             peer=peer,
         )
-        return reply, [] if reply.get("rule_fallback") else selected
+        return self._review_followup(persona, message, reply, [] if reply.get("rule_fallback") else selected)
 
     def commit_parallel_replies(
         self,
@@ -499,12 +545,27 @@ class InterviewRecord:
     paused: bool = False
     parked: bool = False
     continuing: bool = False
+    next_role_id: str | None = None
     engine_session: Any = field(default=None, repr=False)
     _lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False)
 
     @property
     def effective_owner(self) -> str:
         return self.owner_id or self.access_id
+
+    def effective_constraints(self) -> dict[str, Any]:
+        profile = council.active_config(self.config, self.turns, self.roles[0]["id"])
+        result: dict[str, Any] = {}
+        for turn in self.turns:
+            if turn.get("isSupplement") and turn["roleId"] == self.roles[0]["id"]:
+                quality.update_constraints(result, turn["text"])
+        if result or profile["weeklyHours"] != self.config["weeklyHours"]:
+            result.update(weeklyHours=profile["weeklyHours"],
+                          hoursOverridden=profile["weeklyHours"] != self.config["weeklyHours"])
+        return result
+
+    def generation_prompt(self, message: str) -> str:
+        return quality.generation_message(message, self.config, self.effective_constraints())
 
     def snapshot(self) -> dict[str, Any]:
         return copy.deepcopy({
@@ -532,6 +593,7 @@ class InterviewRecord:
             "result": self.result,
             "lastStudent": self.last_student,
             "continuing": self.continuing,
+            "nextRoleId": self.next_role_id,
             "currentRound": self.current_round,
             "completedRounds": self.completed_rounds,
         }
@@ -590,6 +652,7 @@ class InterviewRecord:
             completed_rounds=restored_completed,
             pending_supplements=restored_pending,
             continuing=bool(data.get("continuing")),
+            next_role_id=data.get("nextRoleId"),
             paused=bool(snap.get("paused")),
             parked=bool(snap.get("paused")),
         )
@@ -1010,6 +1073,9 @@ class InterviewService:
                 raise HTTPException(422, str(exc)) from exc
         selected = [students[0], *teachers]
         config = body.config.model_dump(exclude_none=True)
+        if provider := config.get("modelProvider"):
+            if provider != self.server_info(probe=False)["model"]["provider"]:
+                raise HTTPException(422, "所选模型未接入当前圆桌服务，请重新选择。")
         fingerprint = _digest(json.dumps(body.model_dump(), ensure_ascii=False, sort_keys=True))
         idem_key = f"{owner_id}:{key}"
 
@@ -1082,10 +1148,10 @@ class InterviewService:
                 "pendingSupplements": len(record.pending_supplements),
             }
 
-    def change_discussion(self, record: InterviewRecord, version: int, followup: FollowupModel | None = None):
+    def change_discussion(self, record: InterviewRecord, version: int | None, followup: FollowupModel | None = None):
         """Atomic command against a confirmed version, safe across simultaneous tabs."""
         with record._lock:
-            if version != record.version:
+            if version is not None and version != record.version:
                 raise HTTPException(409, "访谈已更新，请查看新发言后再操作。")
             if record.status == "failed" or record.stage == "finalize":
                 raise HTTPException(409, "当前状态暂不能修改讨论。")
@@ -1102,7 +1168,7 @@ class InterviewService:
                                    and t["id"] == followup.nextRoleId), None)
                     if target is None:
                         raise HTTPException(422, "指定导师不在本场圆桌中。")
-                    text = "@" + target["name"].split("·")[0].strip() + " " + text
+                record.next_role_id = followup.nextRoleId
                 if record.status == "completed":
                     record.result = None
                     record.stage = "turn"
@@ -1233,7 +1299,12 @@ class InterviewService:
             "currentRound": active_round,
             "completedRounds": completed_rounds,
         }
+        if role["type"] == "teacher" and record.next_role_id == role["id"] and not record.pending_supplements:
+            record.next_role_id = None
+            decision = {**decision, "reason": "学生指定导师。" + decision["reason"]}
         turn = {
+            **quality.highlights(text),
+            **({"thinkingSummary": decision["reason"]} if record.config.get("enableThinking") else {}),
             "id": turn_id,
             "seq": seq,
             "roleId": role["id"],
@@ -1391,11 +1462,12 @@ class InterviewService:
         with record._lock:
             if record.orchestrator_trace is not None:
                 record.orchestrator_trace.setdefault("speakerGateLog", []).append(gate)
-        for idx, role_id in enumerate(gate["speakers"]):
+        speakers = [record.next_role_id] if record.next_role_id else gate["speakers"]
+        for idx, role_id in enumerate(speakers):
             if role_id in responded:
                 continue
             role = next(t for t in teachers if t["id"] == role_id)
-            reply, used = self.adapter.speak(session, role_id, question, speaker_idx=idx)
+            reply, used = self.adapter.speak(session, role_id, record.generation_prompt(question), speaker_idx=idx)
             with record._lock:
                 ids = []
                 for source in used:
@@ -1563,7 +1635,8 @@ class InterviewService:
                     is_supplement=last_stu_is_sup,
                 )
                 decisions_by_id = {d["roleId"]: d for d in gate["decisions"]}
-                queue = [rid for rid in gate["speakers"] if rid not in already_spoke]
+                speakers = [record.next_role_id] if record.next_role_id else gate["speakers"]
+                queue = [rid for rid in speakers if rid not in already_spoke]
 
                 interrupted_by_supplement = False
                 for tid in queue:
@@ -1572,7 +1645,7 @@ class InterviewService:
                             interrupted_by_supplement = True
                             break
                         session = self._session(record)
-                        last_student = record.last_student or record.config["goal"]
+                        last_student = record.generation_prompt(record.last_student or record.config["goal"])
                         speaker_idx = len(record.turns) % 2
                     role = teacher_by_id[tid]
                     reply, used = self.adapter.speak(session, tid, last_student, speaker_idx=speaker_idx)
@@ -1618,14 +1691,18 @@ class InterviewService:
         student_id = record.roles[0]["id"]
         recommendations = []
         active = council.active_config(record.config, record.turns, student_id)
+        effective = record.effective_constraints()
         revision = max((t["seq"] for t in record.turns if t["isSupplement"] and t["stateChanges"]), default=0)
         for index, turn in enumerate(t for t in record.turns if t["roleId"] != student_id and t["seq"] > revision):
+            if effective and quality.feedback_issue(turn["text"], effective):
+                continue
             recommendations.append({
+                **quality.highlights(turn["text"]),
                 "id": f"{record.id}-rec-{index + 1}",
                 "roleId": turn["roleId"], "turnId": turn["id"], "text": turn["text"],
                 "conditions": [
                     f"当前目标：{active['goal']}",
-                    f"每周可投入 {active['weeklyHours']:g} 小时",
+                    *quality.constraint_conditions(active, effective),
                     *active.get("constraints", []),
                 ],
                 "kind": "role_opinion",
@@ -1634,7 +1711,7 @@ class InterviewService:
             })
         record.result = {
             "sessionId": record.id,
-            "effectiveConstraints": {"weeklyHours": active["weeklyHours"], "goal": active["goal"],
+            "effectiveConstraints": {**effective, "weeklyHours": active["weeklyHours"], "goal": active["goal"],
                                      "hoursOverridden": active["weeklyHours"] != record.config["weeklyHours"],
                                      "extraConstraints": active.get("constraints", [])},
             "recommendations": recommendations,
@@ -1940,6 +2017,38 @@ def create_app(
 
     # ---- Existing /api/v1 Roundtable Contract (100% Backward Compatible) ----
 
+    @app.get("/api/v1/models")
+    def model_options():
+        info = service.server_info(probe=False)["model"]
+        ident = info["provider"]
+        tag = "实验室本地服务" if info["backend"] == "openai_compat" else "本地模型"
+        return {
+            "defaultModelId": ident, "activeProvider": ident, "activeModelId": info["modelId"],
+            "runtimeMode": "server" if info["backend"] == "openai_compat" else "local_free",
+            "models": [{
+                "id": ident, "provider": ident, "modelId": info["modelId"],
+                "label": f"{tag} · {info['modelId']}", "backend": info["backend"],
+                "sourceTag": tag, "isCloud": False, "available": True, "active": True,
+            }],
+            "unavailableModels": [],
+        }
+
+    @app.post("/api/v1/personas/match")
+    def match_personas(body: RecommendationProfile):
+        profile = body.model_dump()
+        profile["grade"] = _grade_text(body.grade) if isinstance(body.grade, int) else body.grade
+        profile["weekly_hours"] = body.weeklyHours
+        profile["concern"] = "；".join(filter(None, [body.text, body.background]))
+        return {"matches": service.lepis_catalog.match_student_profile(profile, top_k=body.topK)}
+
+    @app.post("/api/v1/recommendations/teachers")
+    def recommend_teachers(body: RecommendationProfile):
+        return {"teachers": quality.recommend_teachers(service.catalog()["roles"], body.model_dump())[:body.topK]}
+
+    @app.post("/api/v1/recommendations/questions")
+    def recommend_questions(body: RecommendationProfile):
+        return {"questions": quality.recommend_questions(body.model_dump())[:body.topK]}
+
     @app.get("/api/v1/catalog")
     def catalog(if_none_match: str = Header(default="", alias="If-None-Match")):
         persona_key = tuple(p.id for p in service.adapter.personas)
@@ -2032,7 +2141,7 @@ def create_app(
         return JSONResponse(payload, status_code=202)
 
     @app.post("/api/v1/sessions/{session_id}/pause")
-    def pause_session(session_id: str, body: ResumeModel, authorization: str = Header(default="", alias="Authorization")):
+    def pause_session(session_id: str, body: PauseModel, authorization: str = Header(default="", alias="Authorization")):
         owner = service.access_id(authorization)
         with service.lock:
             record = service.owned(session_id, owner)

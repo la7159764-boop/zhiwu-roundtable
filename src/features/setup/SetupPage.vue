@@ -727,11 +727,8 @@ async function startMeeting() {
         // Older servers reject optional model controls. Only send them when a model catalog was returned.
         ...(chosenModel ? {
           depth: selectedDepth.value,
-          adaptiveConvergence: true,
           enableThinking: showThinkingSummary.value,
-          showThinkingSummary: showThinkingSummary.value,
           modelProvider: chosenModel.provider || undefined,
-          modelId: chosenModel.modelId || undefined,
         } : {}),
       }
       const created = await createLive({
