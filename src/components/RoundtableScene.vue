@@ -27,6 +27,7 @@ import { createCampusSkins } from './seminar/campusSkins'
 import { perform, type Performer } from './seminar/motion'
 import { createArticulation, poseFace } from './seminar/articulation'
 import { seatingDuration, leavingDuration } from './seminar/seating'
+import { notebookDetails, laptopDetails, addTableTrim, waterDetails } from './seminar/desk'
 import { createSeminarRoom } from './seminar/room'
 import '../styles/interview-stage.css'
 
@@ -189,6 +190,8 @@ interface CharacterRig extends Performer {
   expression: THREE.Vector4
   chair: THREE.Mesh
   contact: THREE.Mesh
+  soles: THREE.Vector3[]
+  footShadows: THREE.Mesh<THREE.PlaneGeometry,THREE.MeshBasicMaterial>[]
   pose: ReturnType<ReturnType<typeof createCampusSkins>['createSeat']>['pose']
   progress: number
   accentHex: string
@@ -245,6 +248,7 @@ let turntable: Turntable
 const hemiLight = new THREE.HemisphereLight()
 const windowSunLight = new THREE.DirectionalLight()
 const faceLight = new THREE.DirectionalLight()
+const bounce = new THREE.DirectionalLight()
 const tableLight = new THREE.PointLight(0xffffff, 1, 5.5)
 let lastShadowTime = -Infinity
 let resizeObserver: ResizeObserver | undefined
@@ -392,17 +396,19 @@ function applySceneTheme(dark: boolean) {
   if (!scene || !renderer) return
   architecture.setNight(dark)
   sky.set(dark ? '#172b53' : '#88bded')
-  scene.environmentIntensity = dark ? .22 : .46
-  renderer.toneMappingExposure = dark ? .84 : .97
+  scene.environmentIntensity = dark ? .24 : .48
+  renderer.toneMappingExposure = dark ? .93 : 1.01
   hemiLight.color.set(dark ? '#a2bbdf' : '#f0f7ff')
   hemiLight.groundColor.set(dark ? '#655b56' : '#d5c8b7')
-  hemiLight.intensity = dark ? .86 : 1.08
+  hemiLight.intensity = dark ? .6 : .81
+  bounce.color.set(dark ? '#82a2da' : '#b4d5fc')
+  bounce.intensity = dark ? .38 : .52
   windowSunLight.color.set(dark ? '#93bcff' : '#fff3de')
-  windowSunLight.intensity = dark ? .72 : 1.72
-  faceLight.color.set(dark ? '#ffead4' : '#f6f8ff')
-  faceLight.intensity = dark ? 1.06 : 1.32
+  windowSunLight.intensity = dark ? .94 : 2.16
+  faceLight.color.set(dark ? '#ffdbb4' : '#ffeeda')
+  faceLight.intensity = dark ? 1.13 : 1.20
   tableLight.color.set(dark ? '#ffdfb9' : '#fff3df')
-  tableLight.intensity = dark ? 2.45 : .74
+  tableLight.intensity = dark ? 3.1 : .85
 }
 
 // Separate colour, relief and roughness maps keep the oak grain matte at grazing angles.
@@ -435,7 +441,7 @@ function createOakMaps(): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTextu
   for (let i = 0; i < 240; i++) {
     const y = (i / 240) * 1024
     const dark = i % 3 === 0
-    ctx.strokeStyle = dark ? 'rgba(28, 16, 8, 0.2)' : 'rgba(168, 128, 92, 0.1)'
+    ctx.strokeStyle = dark ? 'rgba(78, 38, 17, 0.12)' : 'rgba(255, 219, 162, 0.12)'
     ctx.lineWidth = 1 + (i % 4) * 0.6
     bCtx.strokeStyle = dark ? 'rgba(40, 40, 40, 0.28)' : 'rgba(185, 185, 185, 0.15)'
     bCtx.lineWidth = ctx.lineWidth
@@ -516,6 +522,7 @@ function createRealisticTable(): THREE.Group {
   top.castShadow = true
   top.receiveShadow = true
   group.add(top)
+  addTableTrim(group)
 
   // The off-centre brass cable port and the grain make the tabletop's rotation readable.
   const port = new THREE.Mesh(new THREE.CylinderGeometry(.049, .049, .006, 32),
@@ -533,6 +540,10 @@ function createRealisticTable(): THREE.Group {
   column.castShadow = true
   group.add(column)
 
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(2.05,2.05).rotateX(-Math.PI/2),
+    new THREE.MeshBasicMaterial({ map:createRadialGlowTexture('#ffffff','#ffffff82','#ffffff00'), transparent:true, color:'#10191c',opacity:.69,depthWrite:false }))
+  ground.position.y=.0032
+  group.add(ground)
   const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.40, 0.43, 0.045, 48), metalBaseMat)
   foot.position.y = 0.022
   foot.receiveShadow = true
@@ -565,6 +576,14 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
   contact.rotation.x = -Math.PI / 2
   contact.position.set(0, .003, .09)
   group.add(contact)
+  const footShadows = body.soles.map(() => {
+    const mark = new THREE.Mesh(new THREE.PlaneGeometry(.187,.362),
+      new THREE.MeshBasicMaterial({map:softGlowTexture,color:'#0b1520',depthWrite:false,transparent:true}))
+    mark.rotation.order = 'YXZ'
+    mark.rotation.x = -Math.PI/2
+    group.add(mark)
+    return mark
+  })
 
   // Subtle role-colored floor ring under chair (pulses bright when speaking)
   const floorRingMat = new THREE.MeshBasicMaterial({
@@ -598,6 +617,7 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
     laptopLid.rotation.x = -0.22
     laptopLid.castShadow = true
     group.add(laptopLid)
+    laptopDetails(laptopBase,laptopLid)
 
     const laptopBadge = new THREE.Mesh(
       new RoundedBoxGeometry(0.09, 0.014, 0.004, 2, 0.002),
@@ -616,6 +636,7 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
     notebook.rotation.y = 0.06
     notebook.receiveShadow = true
     group.add(notebook)
+    notebookDetails(notebook,accentColor)
 
     pen = new THREE.Mesh(
       new THREE.CylinderGeometry(0.006, 0.006, 0.16, 8),
@@ -676,6 +697,7 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
   )
   glassCup.position.set(0.24, 0.829, 0.47)
   group.add(glassCup)
+  waterDetails(glassCup)
 
   return {
     portrait: portraitKey(role),
@@ -684,7 +706,7 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
     seatPos,
     baseRotY,
     ...body,
-    contact,
+    contact, footShadows,
     progress: 0,
     accentHex: theme.accent,
     accentColor,
@@ -711,6 +733,7 @@ function disposeObject(root: THREE.Object3D) {
       obj.geometry.dispose()
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
       for (const material of mats) {
+        if (material instanceof THREE.MeshBasicMaterial && material.map && material.map !== softGlowTexture) material.map.dispose()
         if (material instanceof THREE.MeshStandardMaterial) {
           for (const texture of [material.map, material.bumpMap, material.roughnessMap]) {
             if (texture && texture !== softGlowTexture && texture !== haloTexture) texture.dispose()
@@ -869,6 +892,12 @@ function placeAtSeat(rig: CharacterRig, progress: number, leaving = false) {
   const path = rig.pose(progress,leaving)
   rig.chair.position.z = path.chair
   rig.contact.position.z = path.chair + .1
+  rig.footShadows.forEach((mark,i) => {
+    const sole = rig.soles[i]
+    mark.position.set(sole.x,.005,sole.z)
+    mark.rotation.y=path.yaw
+    mark.material.opacity = path.opacity * Math.max(.15,.68 - sole.y*11)
+  })
   const material = rig.chair.material as THREE.MeshStandardMaterial
   const fade = path.furniture < 1
   if (material.transparent !== fade) {
@@ -876,8 +905,9 @@ function placeAtSeat(rig: CharacterRig, progress: number, leaving = false) {
     material.needsUpdate = true
   }
   material.opacity = path.furniture
-  ;(rig.contact.material as THREE.MeshBasicMaterial).opacity = .36 * path.furniture
-  if (progress < .88) {
+  const shade = rig.contact.material as THREE.MeshBasicMaterial
+  shade.opacity = .46 * path.furniture
+  if (progress < .98) {
     if (rig.heldPen) rig.heldPen.visible = false
     if (rig.pen) rig.pen.visible = true
   }
@@ -1347,7 +1377,7 @@ function animate(time: number) {
     if (progress <= 0) releaseSeat(rig)
     else {
       rig.expression.set(0,0,0,0)
-      placeAtSeat(rig, progress, exit.progress >= .49)
+      placeAtSeat(rig, progress, exit.progress >= .98)
     }
   }
 
@@ -1606,7 +1636,7 @@ onMounted(async () => {
   windowSunLight.castShadow = true
   windowSunLight.shadow.mapSize.setScalar(width < 600 ? 768 : 1024)
   windowSunLight.shadow.radius = 3
-  windowSunLight.shadow.intensity = .78
+  windowSunLight.shadow.intensity = .68
   windowSunLight.shadow.camera.near = 1
   windowSunLight.shadow.camera.far = 14
   windowSunLight.shadow.camera.left = -2.25
@@ -1615,9 +1645,10 @@ onMounted(async () => {
   windowSunLight.shadow.camera.bottom = -2.25
   windowSunLight.shadow.bias = -.00014
   windowSunLight.shadow.normalBias = .004
-  faceLight.position.set(3.3, 3.8, 5.2)
+  bounce.position.set(-4.8, 2.2, 3.65)
+  faceLight.position.set(4.3, 3.0, 4.5)
   tableLight.position.set(0, 2.52, .35)
-  scene.add(hemiLight, windowSunLight, faceLight, tableLight)
+  scene.add(hemiLight, windowSunLight, faceLight, tableLight, bounce)
 
   campusTexture = loader.load(campusURL)
   campusTexture.colorSpace = THREE.SRGBColorSpace

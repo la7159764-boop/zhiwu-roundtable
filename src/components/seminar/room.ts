@@ -48,6 +48,30 @@ function createFloor() {
   return floor
 }
 
+// Quarter-sawn oak with long vertical rays on cabinet doors and reveals.
+function oakVeneer() {
+  const canvas = document.createElement('canvas')
+  canvas.width=256
+  canvas.height=512
+  const ctx=canvas.getContext('2d')!
+  const shade=ctx.createLinearGradient(0,0,256,0)
+  for (const [i,c] of ['#b88962','#d6b994','#d3ae82','#dec3a1','#b38563'].entries()) shade.addColorStop(i*.25,c)
+  ctx.fillStyle=shade
+  ctx.fillRect(0,0,256,512)
+  for(let i=0;i<450;i++){
+    ctx.beginPath()
+    const x=(i*83.286)%265-5
+    for(let j=0;j<=32;j++)ctx.lineTo(x+Math.cos(j*.196+i*.65)*1.7+Math.sin(x*.056+j*.39)*3,j*16)
+    ctx.lineWidth=.3+Math.abs(Math.sin(i*15))*.9
+    ctx.strokeStyle=i%2?'#6a3c1c21':'#fffcdf32'
+    ctx.stroke()
+  }
+  const map=new THREE.CanvasTexture(canvas)
+  map.colorSpace=THREE.SRGBColorSpace
+  map.anisotropy=4
+  return map
+}
+
 // The cases use baked gradients so the mobile view doesn't need four shadow maps.
 function displayLight() {
   const canvas = document.createElement('canvas')
@@ -137,11 +161,14 @@ export function createSeminarRoom(campus: THREE.Texture) {
   const teal = new THREE.MeshStandardMaterial({ color: '#204d51', roughness: .72 })
   const brass = new THREE.MeshStandardMaterial({ color: '#d4a666', metalness: .48, roughness: .42 })
   const felt = new THREE.MeshStandardMaterial({ color: '#9eafb2', roughness: .94 })
-  const oak = new THREE.MeshStandardMaterial({ color: '#c8a47d', roughness: .68 })
+  const oak = new THREE.MeshStandardMaterial({ map: oakVeneer(), roughness: .57 })
   const walnut = new THREE.MeshStandardMaterial({ color: '#684131', roughness: .75 })
   const light = new THREE.MeshStandardMaterial({
     color: '#fff4df', emissive: '#ffe5bc', emissiveIntensity: 1.15, roughness: .6,
   })
+  const paper = new THREE.MeshStandardMaterial({color:'#efe2bd',roughness:.85})
+  const jacket = ['#435d66','#963e2c','#d6ac6c','#2a454b','#b4ada3','#403b32'].map(color=>
+    new THREE.MeshStandardMaterial({color,roughness:.8}))
   const depth = front - back
   const centerZ = (front + back) / 2
   panel(halfWidth * 2, height, .12, 0, height / 2, front + .06, plaster)
@@ -164,7 +191,13 @@ export function createSeminarRoom(campus: THREE.Texture) {
     panel(1.15,.70,.50,cx,.35,-2.23,walnut)
     for (const d of [-1,1]) {
       panel(.549,.62,.026,cx+d*.28,.374,-1.962,teal)
-      panel(.042,.019,.026,cx+d*.072,.575,-1.936,brass)
+      for (const edge of [-1,1]) {
+        panel(.017,.56,.014,cx+d*.28+edge*.231,.375,-1.944,teal)
+        panel(.477,.018,.014,cx+d*.28,.375+edge*.27,-1.944,teal)
+      }
+      add(new THREE.CylinderGeometry(.015,.013,.036,16).rotateX(Math.PI/2)
+        .translate(cx+d*.072,.575,-1.932),brass)
+      add(new THREE.SphereGeometry(.022,16,10).translate(cx+d*.072,.575,-1.91),brass)
     }
     for (const y of [.79,1.39,2.02,2.75]) {
       panel(1.17,.054,.585,cx,y-.027,-2.22,oak)
@@ -174,12 +207,36 @@ export function createSeminarRoom(campus: THREE.Texture) {
         add(new THREE.PlaneGeometry(1.15,y-low).translate(cx,(y+low)*.5,-2.428),lighting)
         panel(1.09,.011,.04,cx,y-.059,-2.06,light)
         panel(1.10,.009,.016,cx,y-.059,-1.936,light)
+        for (const dx of [-.3,.3]) {
+          add(new THREE.CylinderGeometry(.055,.055,.015,24).translate(cx+dx,y-.062,-2.12),brass)
+          add(new THREE.CylinderGeometry(.046,.046,.01,24).translate(cx+dx,y-.07,-2.12),light)
+        }
       }
     }
     for(let i=0;i<4;i++) panel(.04,2.95,.07,side*(2.38+i*.069),1.475,-2.38,oak)
-    for(let i=0;i<13;i++) {
-      const h=.25+.011*((i*13)%8)
-      panel(.047,h,.18,cx+side*(.48-i*.056),2.02+h*.5,-2.205,[oak,plaster,walnut,teal][i%4])
+    let cursor = .52
+    for (let i=0;i<10;i++) {
+      const h=.235+.015*((i*13+side+1)%9)
+      const w=.048+.009*((i*7+3)%5)
+      const x=cx+side*(cursor-w*.5)
+      const y=2.02+h*.5
+      const z=-2.225+.014*Math.sin(i*5)
+      const cover=jacket[(i*5+side+1)%jacket.length]
+      panel(w-.005,h-.01,.19,x,y,z,paper)
+      panel(w,h,.018,x,y,z+.098,cover)
+      for(const edge of [-1,1]) panel(.006,h,.195,x+edge*(w/2-.003),y,z,cover)
+      for(const dy of [.032,.046,h-.027])panel(w-.009,.004,.003,x,2.02+dy,z+.108,brass)
+      panel(w*.62,h*.18,.003,x,2.02+h*.63,z+.108,i%2?paper:brass)
+      cursor-=w+.004
+    }
+    panel(.014,.184,.162,cx+side*cursor,2.112,-2.205,brass)
+    for(let i=0;i<3;i++){
+      const x=cx-side*.375+.012*Math.cos(i)
+      const y=2.046+i*.052
+      panel(.30-i*.02,.046,.233,x,y,-2.204,paper)
+      for (const dy of [-.023,.023]) panel(.31-i*.02,.006,.235,x,y+dy,-2.204,jacket[i])
+      panel(.31-i*.02,.052,.013,x,y,-2.082,jacket[i])
+      panel(.143,.007,.004,x,y,-2.074,brass)
     }
   }
 
@@ -215,13 +272,29 @@ export function createSeminarRoom(campus: THREE.Texture) {
     panel(.017,1.20,.03,x,1.115,back+.16,brass)
   }
 
+  // Ceramic succulents at the window give the room a near-field depth cue.
+  const leafMat = ['#395d43','#6c8b58','#95ae76'].map(color=>new THREE.MeshStandardMaterial({color,roughness:.69}))
+  for (const side of [-1,1]) {
+    const x=side*.51, z=-2.442
+    add(new THREE.CylinderGeometry(.091,.065,.142,32).translate(x,.614,z),plaster)
+    add(new THREE.TorusGeometry(.09,.008,8,32).rotateX(Math.PI/2).translate(x,.685,z),paper)
+    add(new THREE.CylinderGeometry(.083,.082,.014,32).translate(x,.682,z),walnut)
+    for(let i=0;i<22;i++){
+      const r=i/22
+      const leaf=new THREE.SphereGeometry(1,9,8)
+      leaf.scale(.021+.012*r,.116-.028*r,.014)
+      leaf.translate(0,.103,0).rotateX(.18+1.25*r).rotateY(side*2.4*i)
+      add(leaf.translate(x,.681,z),leafMat[i%3])
+    }
+  }
+
   // Preserve the photo's 2:1 aspect. The two wings meet the front elevation
   // at right angles with matching edge UVs, even at the widest orbit.
   const facade = new THREE.MeshBasicMaterial({ map: campus, toneMapped: false })
   const courtyard = new THREE.MeshBasicMaterial({ color: '#cdd3d7', toneMapped: false })
-  const span = 36
+  const span = 42
   const farZ = -33
-  const elevation = 2.75
+  const elevation = 2.50
   add(new THREE.PlaneGeometry(span, span / 2).translate(0, elevation, farZ), facade)
   for (const side of [-1, 1]) {
     const wing = new THREE.PlaneGeometry(span, span / 2)
@@ -348,7 +421,7 @@ export function createSeminarRoom(campus: THREE.Texture) {
   function setNight(dark: boolean) {
     facade.color.set(dark ? '#405684' : '#f0f4f8')
     courtyard.color.set(dark ? '#30394f' : '#cdd3d7')
-    lighting.emissiveIntensity = dark ? .42 : .07
+    lighting.emissiveIntensity = dark ? .56 : .10
     windows.visible = dark
     glass.opacity = dark ? .17 : .12
     light.emissiveIntensity = dark ? 1.85 : 1.15

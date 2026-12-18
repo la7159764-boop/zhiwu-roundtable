@@ -1,29 +1,46 @@
 import { MathUtils, Quaternion, Vector3, type Object3D } from 'three'
+import { lower, rise } from './capture'
 
-export const seatingDuration = 1960
-export const leavingDuration = 1920
+export const seatingDuration = 3380
+export const leavingDuration = 3130
+const arrival = .38
 const { smoothstep, smootherstep, clamp } = MathUtils
 const up = new Vector3(0, 1, 0)
 const forward = new Vector3(0, 0, 1)
+
+// Retain the acceleration and brief settle of CMU 143_18. The rise clip
+// is stored upright first so both timelines use a seated coordinate of 1.
+function capture(p: number, leaving: boolean) {
+  const clip = leaving ? rise : lower
+  const frame = clamp((p-arrival)/(.84-arrival),0,1)*(clip.length-1)
+  const i = Math.min(Math.floor(frame),clip.length-2)
+  const t = frame-i
+  const a = clip[Math.max(i-1,0)], b = clip[i], c = clip[i+1], d = clip[Math.min(i+2,clip.length-1)]
+  return b.map((v,k) => v + .5*t*((c[k]-a[k]) + t*((2*a[k]-5*v+4*c[k]-d[k]) +
+    t*(3*(v-c[k])+d[k]-a[k]))))
+}
 
 // Positive Z faces the tabletop. Rise along the same path as sitting, then
 // pivot into the aisle. An interrupted arrival can retrace a partial step.
 export function seatPath(progress: number, leaving = false) {
   const p = clamp(progress, 0, 1)
-  const stride = smoothstep(p, 0, .29)
-  const sideways = smoothstep(p, .18, .49)
-  const sit = smootherstep(p, .47, .84)
-  const tuck = smootherstep(p, .80, 1)
-  const lean = smoothstep(p, .39, .62) * (1 - smoothstep(p, .62, .9))
+  const walk = Math.min(.49,p*.49/arrival)
+  const stride = smoothstep(walk,0,.29)
+  const sideways = smoothstep(walk,.18,.49)
+  const motion = capture(p, leaving)
+  const sit = clamp(motion[0],0,1)
+  const tuck = smootherstep(p,.81,.995)
+  const weight = smoothstep(p,.27,.43) * (1-smootherstep(p,.73,.89))
+  const lean = motion[2]*.59*weight
   return {
-    x: .47 * (1 - sideways),
-    z: -.65 * (1 - stride) - .19 * smoothstep(p, .48, .77) + .19 * tuck,
-    yaw: leaving ? Math.PI * (1-smoothstep(p,.11,.49)) :
-      -.61 * Math.sin(Math.PI * smoothstep(p, .02, .49)),
-    chair: -.04 - .36 * (1 - smoothstep(p, .43, .80)) - .19 * (1 - tuck)
-      + (leaving ? .46*(1-smoothstep(p,.065,.265)) : 0),
-    sit, lean, tuck,
-    gesture: smoothstep(p, .83, 1),
+    x: .47*(1-sideways) + Math.sin(Math.PI*walk/.49)*.008,
+    z: -.65*(1-stride) - .247*motion[1] + .247*tuck,
+    yaw: leaving ? Math.PI * (1-smoothstep(walk,.11,.49)) :
+      -.61 * Math.sin(Math.PI * smoothstep(walk, .02, .49)),
+    chair: -.04 - .247*(1-tuck) - .24*(1-smoothstep(p,.32,.50))
+      + (leaving ? .42*(1-smoothstep(walk,.065,.265)) : 0),
+    sit, lean, tuck, motion, weight, walk,
+    gesture: smootherstep(p,.927,1),
     opacity: smoothstep(p, .01, .15),
     furniture: smoothstep(p, 0, .15),
   }
@@ -59,6 +76,7 @@ export function joint(node: Object3D) {
 }
 
 export function strideFoot(progress: number, side: number, out: Vector3, leaving = false) {
+  progress = Math.min(.49, progress*.49/arrival)
   if (leaving && progress < .49) {
     // Keep the support foot still while the other foot steps around the chair.
     const left = side===1

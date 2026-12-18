@@ -20,8 +20,8 @@ export function bindFace(material: MeshStandardMaterial, model: string, cloth: n
     shader.uniforms.darkSuit = { value: model === 'teacher-m' ? 1 : 0 }
     shader.uniforms.faceReference = { value: reference }
     shader.uniforms.articulation = { value: expression }
-    const shared = 'uniform vec4 articulation; varying float garment; varying vec3 lip;\n'
-    shader.vertexShader = shared + 'uniform vec4 faceReference;\n' + shader.vertexShader.replace(
+    const shared = 'uniform vec4 faceReference; uniform vec4 articulation; varying float garment; varying vec3 lip;\n'
+    shader.vertexShader = shared + shader.vertexShader.replace(
       '#include <begin_vertex>', `#include <begin_vertex>
       garment = smoothstep(.91,1.05,position.y)*(1.-smoothstep(1.512,1.577,position.y));
       vec2 d = position.xy - faceReference.xy;
@@ -47,12 +47,35 @@ export function bindFace(material: MeshStandardMaterial, model: string, cloth: n
         float mask = 1. - darkSuit * smoothstep(.025,.16,diffuseColor.r);
         mask *= 1. - smoothstep(.035,.10,diffuseColor.r - diffuseColor.b);
         diffuseColor.rgb *= mix(vec3(1.),clothTint,garment * mask);
-        // The source has sealed lips. Shade the newly exposed inner surface.
-        float edge = lip.x / .035;
-        vec2 mouth = vec2(lip.x / (.024-.008*articulation.z),
-                          (lip.y-.003*edge*edge) / max(.0001,.0043*articulation.x));
-        float opening = (1.-smoothstep(.58,1.,dot(mouth,mouth))) * smoothstep(.06,.36,articulation.x);
-        diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.050,.008,.013),opening*lip.z);`)
+        // Detail stays in bind space so eyelids and irises travel with the head.
+        if (lip.z > .0 && abs(lip.x)<.073 && abs(lip.y)<.098) {
+          vec2 q = vec2(abs(lip.x)-.0367,lip.y+faceReference.y-faceReference.z);
+          q.y += .07*q.x;
+          float lidShape = 1.-smoothstep(.58,1.,length(q/vec2(.017,.0069)));
+          vec2 iris = vec2(q.x*sign(lip.x),q.y-.0005) / .0069;
+          float r = length(iris);
+          float ring = smoothstep(.25,.48,r)*(1.-smoothstep(.68,.97,r));
+          float radial = sin(atan(iris.y,iris.x)*39.+r*7.);
+          vec3 brown = vec3(.016,.007,.005) + vec3(.070,.032,.013)*ring*(1.0+.22*radial);
+          float pupil = 1.-smoothstep(.32,.52,r);
+          brown = mix(brown,vec3(.005,.003,.002),pupil);
+          vec3 whiteEye = mix(diffuseColor.rgb,vec3(.72,.63,.55),.56);
+          vec3 eyeColor = mix(whiteEye,brown,1.-smoothstep(.82,1.1,r));
+          eyeColor *= .84-.25*iris.y;
+          eyeColor += vec3(.88,.86,.80)*(1.-smoothstep(.08,.27,length(iris-vec2(-.29,.24))));
+          float eyeWeight = lidShape * lip.z * (1.-smoothstep(.40,.97,articulation.w));
+          diffuseColor.rgb = mix(diffuseColor.rgb,eyeColor,.88*eyeWeight);
+          // Lip seam and soft occlusion inside the open mouth.
+          float edge = lip.x / .035;
+          vec2 mouth = vec2(lip.x / (.024-.008*articulation.z),
+                            (lip.y-.003*edge*edge) / max(.0001,.0043*articulation.x));
+          float opening = (1.-smoothstep(.58,1.,dot(mouth,mouth))) * smoothstep(.06,.36,articulation.x);
+          float cavity = smoothstep(-.6,.2,mouth.y);
+          vec3 inner = mix(vec3(.15,.032,.028), vec3(.034,.005,.008), cavity);
+          float teeth = smoothstep(.18,.48,mouth.y)*(1.-smoothstep(.64,.93,abs(mouth.x)));
+          inner = mix(inner,vec3(.49,.365,.28),teeth*.59*(1.-articulation.z));
+          diffuseColor.rgb = mix(diffuseColor.rgb,inner,opening*lip.z);
+        }`)
   }
   return expression
 }

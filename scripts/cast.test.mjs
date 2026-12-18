@@ -56,12 +56,16 @@ function checkSeams(draco, decoder, mesh, attribute, key) {
     assert.ok(decoder.GetAttributeFloatForAllPoints(mesh,points,xyz))
     const size = mesh.num_points()
     const indices = new Uint32Array(size)
+    let facialPoints = 0
     const vertices = new Map(), edges = new Map()
     for(let i=0; i<size; i++){
-      const p=[0,1,2].map(k=>xyz.GetValue(i*3+k)).join(',')
+      const coords=[0,1,2].map(k=>xyz.GetValue(i*3+k))
+      if (Math.abs(coords[0])<.076 && coords[1]>1.64 && coords[1]<1.81 && coords[2]>.05) facialPoints++
+      const p=coords.join(',')
       if(!vertices.has(p))vertices.set(p,i)
       indices[i]=vertices.get(p)
     }
+    assert.ok(facialPoints >= (key.includes('mobile')?1100:10000), key+' 面部采样过少')
     for(let i=0;i<mesh.num_faces();i++){
       decoder.GetFaceFromMesh(mesh,i,face)
       for(let j=0;j<3;j++){
@@ -123,7 +127,7 @@ test('Hyper3D 展品与曲木椅均有来源记录，展品位置留出圆桌通
   }
 })
 
-for(const model of models) test(model+' 从入场到落座及离席的骨骼运动可逆，椅子与双脚独立',()=>{
+for(const model of models) test(model+' 真人起坐轨迹区分去回，椅子与双脚独立',()=>{
   const {gltf}=readGlb(model)
   const rig=createParticipant(template(gltf),model,[1,1,1])
   const locate = name => rig.object.getObjectByName(name).getWorldPosition(new Vector3())
@@ -141,14 +145,24 @@ for(const model of models) test(model+' 从入场到落座及离席的骨骼运�
       }
     }
   }
-  const height=position(.45).y
+  const height=position(.37).y
   const scale=rig.object.scale.x
   const frames=[]
+  let handAtContact = 0
+  let minWrist = 10
+  let maxLead = 0
   let worst=0, previous
   for(let i=0;i<=100;i++){
     const p=i/100, hip=position(p), path=seatPath(p)
     checkDesk(p)
     frames.push(hip)
+    if(i>=48 && i<=65) {
+      const wrists = ['RightHand','LeftHand'].map(locate)
+      assert.ok(wrists.every(v=>v.z < .17),'下沉时手腕提前向前伸出')
+      minWrist=Math.min(minWrist,...wrists.map(v=>v.y))
+    }
+    if(i>=69 && i<=84) maxLead=Math.max(maxLead,Math.abs(locate('LeftHand').y-locate('RightHand').y))
+    if (i===66) handAtContact = locate('RightHand').y
     assert.equal(rig.object.scale.x,scale)
     if(previous)assert.ok(hip.distanceTo(previous)<.05)
     previous=hip
@@ -164,14 +178,26 @@ for(const model of models) test(model+' 从入场到落座及离席的骨骼运�
     }
   }
   assert.ok(height-frames.at(-1).y>.23)
-  assert.ok(seatPath(.48).chair<seatPath(1).chair-.30)
+  assert.ok(seatPath(.37).chair<seatPath(1).chair-.30)
+  assert.ok(maxLead>.04 && minWrist<.69, '双手应先自然下垂，坐稳后错开抬起')
+  assert.ok(locate('RightHand').z>.18 && locate('LeftHand').z>.18)
+  assert.ok(handAtContact < .72, "落座前手臂已提前摆到桌面")
   assert.ok(worst<.001, '足部目标最大误差 '+worst)
   for(let i=100;i>=0;i--){
     const p=i/100
     const pose=rig.pose(p,true)
     rig.object.updateMatrixWorld(true)
-    if (p>=.49) assert.ok(locate('Hips').distanceTo(frames[i])<1e-6)
-    if (p<.10) assert.ok(pose.yaw>3)
+    if (p===1 || p===.38) assert.ok(locate('Hips').distanceTo(frames[i])<1e-6)
+    if (p===.61) assert.ok(locate('Hips').distanceTo(frames[i])>.012)
+    for(const [index,side] of ['Left','Right'].entries()){
+      const sign=index?-1:1
+      const goal=strideFoot(p,sign,new Vector3(),true)
+      goal.x+=sign*(.103-.025*pose.sit)
+      goal.y+=ankleY[index]+.003
+      goal.z+=.023*pose.sit+.202*pose.tuck
+      assert.ok(locate(side+'Foot').distanceTo(goal)<.001)
+    }
+    if (p<.08) assert.ok(pose.yaw>3)
     assert.equal(rig.object.scale.x,scale)
     checkDesk(p)
   }

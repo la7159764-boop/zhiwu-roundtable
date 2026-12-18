@@ -16,7 +16,7 @@ export type GestureControls = ReturnType<typeof controls>
 const sizes: Record<string, number> = { 'student-f': .87, 'student-m': .92, 'teacher-f': .89, 'teacher-m': .94 }
 const axisX = new Vector3(1,0,0)
 const axisZ = new Vector3(0,0,1)
-const { lerp, smoothstep } = MathUtils
+const { lerp, smoothstep, smootherstep } = MathUtils
 
 export function createParticipant(template: Group, model: string, cloth: number[]) {
   const object = clone(template) as Group
@@ -40,6 +40,8 @@ export function createParticipant(template: Group, model: string, cloth: number[
   }
   const hips = read('Hips')
   const spine = read('Spine')
+  const midBack = read('Spine1')
+  const chest = read('Spine2')
   const neck = read('Neck')
   const head = read('Head')
   const gestures = controls()
@@ -50,7 +52,7 @@ export function createParticipant(template: Group, model: string, cloth: number[
     const bone = (a: typeof arm,b: typeof arm) => b.pos.clone().sub(a.pos).normalize()
     return {
       sign: i === 0 ? 1 : -1, arm, elbow, hand, thigh, shin, foot,
-      target: new Vector3(),
+      target: new Vector3(), sole: new Vector3(),
       femur: thigh.pos.distanceTo(shin.pos), calf: shin.pos.distanceTo(foot.pos),
       upperLength: arm.pos.distanceTo(elbow.pos), foreLength: elbow.pos.distanceTo(hand.pos),
       thighDir: bone(thigh,shin), shinDir: bone(shin,foot),
@@ -86,17 +88,20 @@ export function createParticipant(template: Group, model: string, cloth: number[
 
   function pose(progress: number, leaving = false) {
     const path = seatPath(progress,leaving)
-    const {sit, lean, gesture} = path
-    const walking = 1 - smoothstep(progress,.31,.5)
-    const beat = Math.sin(progress * Math.PI * 8) * walking
+    const {sit, lean, gesture, motion, weight, walk} = path
+    const walking = 1 - smoothstep(walk,.31,.49)
+    const beat = Math.sin(walk * Math.PI * 8) * walking
     // Lower the pelvis just enough for *both* ankles to reach their marks.
     // Clamping the shin alone makes the planted foot float during a long stride.
     let rootY = lerp(-.014 - .009*beat*beat, .548 - thighHeight*scale, sit)
     object.position.set(path.x, 0, path.z)
-    for (const {sign, foot, target, thigh, femur, calf} of limbs) {
+    for (const {sign, foot, target, thigh, femur, calf, sole} of limbs) {
       strideFoot(progress,sign,target,leaving)
       target.x += sign * (.103 - .025*sit)
       target.z += .023*sit + .202*path.tuck
+      sole.copy(target)
+      sole.x += .055*Math.sin(path.yaw)
+      sole.z += .055*Math.cos(path.yaw)
       target.y += foot.pos.y*scale + .003
       turnOffset(path.yaw, target.sub(object.position)).divideScalar(scale)
       const across = (target.x-thigh.pos.x)**2 + (target.z-thigh.pos.z)**2
@@ -113,13 +118,21 @@ export function createParticipant(template: Group, model: string, cloth: number[
     }
     material.opacity = path.opacity
     const torso = gestures.torso.rotation
-    spine.delta.setFromEuler(euler.set(torso.x*gesture+.37*lean+.04*walking,torso.y*gesture,beat*.026))
+    const pitch = torso.x*gesture + lean + .045*walking
+    const roll = beat*.026 + motion[3]*weight*.44
+    const yaw = torso.y*gesture
+    spine.delta.setFromEuler(euler.set(pitch*.58,yaw*.38,roll*.45))
     spine.apply()
-    neck.delta.copy(spine.delta).multiply(twist.setFromEuler(euler.set(-.13*lean,gestures.neck.rotation.y*gesture,0)))
-    neck.apply(spine.delta)
+    midBack.delta.setFromEuler(euler.set(pitch*.84,yaw*.74,roll*.8))
+    midBack.apply(spine.delta)
+    chest.delta.setFromEuler(euler.set(pitch,yaw,roll))
+    chest.apply(midBack.delta)
+    const nod = MathUtils.clamp(motion[4]-.67,-.24,1.2)*weight
+    neck.delta.copy(chest.delta).multiply(twist.setFromEuler(euler.set(-.46*lean+.06*nod,gestures.neck.rotation.y*gesture,0)))
+    neck.apply(chest.delta)
     const gaze = gestures.head.rotation
     head.delta.copy(neck.delta).multiply(twist.setFromEuler(euler.set(
-      gaze.x*gesture-.10*lean, gaze.y*gesture + (leaving ? .26*Math.sin(path.yaw) : -.5*path.yaw), gaze.z*gesture)))
+      gaze.x*gesture-.29*lean+.053*nod, gaze.y*gesture + (leaving ? .26*Math.sin(path.yaw) : -.5*path.yaw), gaze.z*gesture)))
     head.apply(neck.delta)
 
     for (const leg of limbs) {
@@ -134,21 +147,31 @@ export function createParticipant(template: Group, model: string, cloth: number[
       shin.apply(thigh.delta)
       foot.apply(shin.delta)
 
-      const reach = smoothstep(progress,.53,.94)
+      // The actor lets both hands hang during the descent. Clear the desk
+      // from below only after contact: flex the elbow, then bring it forward.
+      const offset = sign === 1 ? 5 : 8
+      const lag = sign === 1 ? .027 : -.022
+      const reach = smootherstep(progress,.802+lag,.977+lag)
+      const fold = smootherstep(progress,.67+lag,.84+lag)
       const swing = beat*sign
-      const passing = smoothstep(progress,.15,.26)*(1-smoothstep(progress,.45,.52))
-      aim.set(sign*(.18 + .10*lean - .13*passing),-1,.07+.44*reach+.58*lean+.27*swing - passing*.53)
+      const passing = smoothstep(walk,.15,.26)*(1-smoothstep(walk,.45,.52))
+      const upper = lerp(.035+.24*swing-passing*.49, motion[offset], weight)
+      const elbowBack = (.18*smoothstep(progress,.43,.58) - .10*fold)*(1-reach)
+      const spread = lerp(.16-.12*passing,Math.abs(motion[offset+2])*.70,weight)
+      const armPitch = lerp(upper,.472,reach) - elbowBack
+      aim.set(sign*(spread+.06*fold*(1-reach)),-Math.cos(armPitch),Math.sin(armPitch))
         .normalize().applyAxisAngle(axisX,shoulderCue.rotation.x*gesture)
         .applyAxisAngle(axisZ,shoulderCue.rotation.z*gesture)
       arm.delta.setFromUnitVectors(leg.upperDir,aim)
-      arm.apply(spine.delta)
-      // Swing the forearms over the rim before lowering the hips. The wrist
-      // height follows each skeleton's elbow position, even for shorter arms.
-      const lift = smoothstep(progress,.34,.50)
-      shoulder.subVectors(arm.pos,spine.pos).applyQuaternion(spine.delta).add(spine.pos)
+      arm.apply(chest.delta)
+      shoulder.subVectors(arm.pos,chest.pos).applyQuaternion(chest.delta)
+        .add(dir.subVectors(chest.pos,midBack.pos).applyQuaternion(midBack.delta))
+        .add(dir.subVectors(midBack.pos,spine.pos).applyQuaternion(spine.delta)).add(spine.pos)
       const elbowHeight = (shoulder.y + aim.y * leg.upperLength)*scale + rootY
-      const incline = MathUtils.clamp((.828-elbowHeight)/(scale*leg.foreLength), .025, .65)
-      aim.set(sign*lerp(.04,-.32,reach),lerp(-1,incline,lift)+lean*.18,.18+.82*lift+.22*swing)
+      const incline = MathUtils.clamp((.831-elbowHeight)/(scale*leg.foreLength), .025, .65)
+      const rest = lerp(.18+.19*swing,motion[offset+1],weight)
+      const bend = lerp(rest,Math.PI/2+incline+.18*(1-reach),fold)
+      aim.set(sign*lerp(.04,-.32,reach),-Math.cos(bend),Math.sin(bend))
         .normalize().applyEuler(euler.set(elbowCue.rotation.x*gesture,elbowCue.rotation.y*gesture,0))
       elbow.delta.setFromUnitVectors(leg.lowerDir,aim)
       elbow.apply(arm.delta)
@@ -157,11 +180,11 @@ export function createParticipant(template: Group, model: string, cloth: number[
       aim.y -= .09*reach
       aim.normalize()
       hand.delta.setFromUnitVectors(leg.palmDir,aim).premultiply(
-        twist.setFromAxisAngle(aim,sign*(1.35+1.55*reach)+(sign === -1 ? gestures.rightHand.rotation.z*gesture : 0)))
+        twist.setFromAxisAngle(aim,sign*(1.35+1.55*fold)+(sign === -1 ? gestures.rightHand.rotation.z*gesture : 0)))
       hand.apply(elbow.delta)
     }
     return path
   }
 
-  return { ...gestures, object, face, grip, pose, expression }
+  return { ...gestures, object, face, grip, pose, expression, soles: limbs.map(l=>l.sole) }
 }
