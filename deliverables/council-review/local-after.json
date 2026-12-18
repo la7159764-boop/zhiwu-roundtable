@@ -1,0 +1,282 @@
+{
+  "base": {
+    "first": [
+      "teacher-engineering",
+      "teacher-research"
+    ],
+    "recommended": [
+      "teacher-research",
+      "teacher-engineering",
+      "teacher-postgrad"
+    ],
+    "total": 12,
+    "unique": 12,
+    "studentAsks": 6,
+    "uniqueStudentAsks": 6
+  },
+  "compare": {
+    "schedule": {
+      "sameTexts": 6,
+      "teacherCount": 12,
+      "first": [
+        "teacher-engineering",
+        "teacher-research"
+      ],
+      "recommended": [
+        "teacher-research",
+        "teacher-engineering",
+        "teacher-postgrad"
+      ],
+      "unchangedOrder": true,
+      "student2": "刚才周教授提到实验可信度，这周具体先做什么？",
+      "firstText": "先交付一个别人能运行的用例，冻结其余功能。先看「时间有限，科研复现与工程实践先选哪个」。本周仅工作日，共 480 分钟。功能清单不能暴露依赖缺失或异常输入。从「已有课程项目」取材，先做小样再决定要不要长期投入。换台机器只照说明运行，第一处会卡在哪里？",
+      "last": "哪一项观察会让你放弃现在的解释？在可交付性之外，我会再检查实验可信度。复用同一份成果，不另占时间。我的判断依据是能说明变化来自哪个变量。若原始运行条件找不到，改用作者公开的最小样例，暂不声称已复现论文。"
+    },
+    "goal": {
+      "sameTexts": 0,
+      "teacherCount": 12,
+      "first": [
+        "teacher-career",
+        "teacher-engineering"
+      ],
+      "recommended": [
+        "teacher-engineering",
+        "teacher-research",
+        "teacher-career"
+      ],
+      "unchangedOrder": false,
+      "student2": "刚才陈老师提到可交付性，这周具体先做什么？",
+      "firstText": "先准备一段经得起追问的个人贡献，暂停扩充项目。先看「下周的前端实习面试」。本周分段完成，共 480 分钟。面试官能追问的是你做过的选择和证据。下周的前端实习面试之前，只保留能直接支撑它的材料。如果面试官要求现场指出你负责的修改，你能打开哪一条记录？",
+      "last": "换台机器只照说明运行，第一处会卡在哪里？在岗位验证之外，我会再检查可交付性。复用同一份成果，不另占时间。我的判断依据是同一条命令可重复得到预期结果。若环境搭不起来，先用本地样例替代外部依赖；保留报错，暂不加功能。"
+    },
+    "short": {
+      "sameTexts": 6,
+      "teacherCount": 12,
+      "first": [
+        "teacher-engineering",
+        "teacher-research"
+      ],
+      "recommended": [
+        "teacher-research",
+        "teacher-engineering",
+        "teacher-postgrad"
+      ],
+      "unchangedOrder": true,
+      "student2": "刚才周教授提到实验可信度，这周具体先做什么？",
+      "firstText": "先交付一个别人能运行的用例，冻结其余功能。先看「时间有限，科研复现与工程实践先选哪个」。本周仅工作日，共 120 分钟。功能清单不能暴露依赖缺失或异常输入。从「已有课程项目」取材，先做小样再决定要不要长期投入。换台机器只照说明运行，第一处会卡在哪里？",
+      "last": "哪一项观察会让你放弃现在的解释？在可交付性之外，我会再检查实验可信度。复用同一份成果，不另占时间。我的判断依据是能说明变化来自哪个变量。若原始运行条件找不到，改用作者公开的最小样例，暂不声称已复现论文。"
+    },
+    "urgent": {
+      "sameTexts": 4,
+      "teacherCount": 12,
+      "first": [
+        "teacher-engineering",
+        "teacher-research"
+      ],
+      "recommended": [
+        "T10_wellbeing",
+        "teacher-research",
+        "teacher-engineering"
+      ],
+      "unchangedOrder": true,
+      "student2": "刚才周教授提到实验可信度，这周具体先做什么？",
+      "firstText": "先交付一个别人能运行的用例，冻结其余功能。先看「时间有限，科研复现与工程实践先选哪个」。本周分段完成，共 480 分钟。功能清单不能暴露依赖缺失或异常输入。从「数据结构」取材，先做小样再决定要不要长期投入。换台机器只照说明运行，第一处会卡在哪里？",
+      "last": "哪一项观察会让你放弃现在的解释？在可交付性之外，我会再检查实验可信度。复用同一份成果，不另占时间。我的判断依据是能说明变化来自哪个变量。若原始运行条件找不到，改用作者公开的最小样例，暂不声称已复现论文。"
+    },
+    "order": {
+      "sameTexts": 12,
+      "teacherCount": 12,
+      "first": [
+        "teacher-engineering",
+        "teacher-research"
+      ],
+      "recommended": [
+        "teacher-research",
+        "teacher-engineering",
+        "teacher-postgrad"
+      ],
+      "unchangedOrder": true,
+      "student2": "刚才周教授提到实验可信度，这周具体先做什么？",
+      "firstText": "先交付一个别人能运行的用例，冻结其余功能。先看「时间有限，科研复现与工程实践先选哪个」。本周分段完成，共 480 分钟。功能清单不能暴露依赖缺失或异常输入。从「已有课程项目」取材，先做小样再决定要不要长期投入。换台机器只照说明运行，第一处会卡在哪里？",
+      "last": "哪一项观察会让你放弃现在的解释？在可交付性之外，我会再检查实验可信度。复用同一份成果，不另占时间。我的判断依据是能说明变化来自哪个变量。若原始运行条件找不到，改用作者公开的最小样例，暂不声称已复现论文。"
+    }
+  },
+  "follow": [
+    {
+      "directive": "weekly_plan",
+      "msg": "我每周只能用两小时，周末没有时间，帮我拆成本周清单。",
+      "replies": [
+        {
+          "teacher": "teacher-engineering",
+          "text": "本周仅工作日，共 120 分钟。60 分钟：从一个具体输入出发，保留失败日志，补一个先失败再通过的测试；60 分钟：在干净目录执行说明中的命令，对比修复前后的实际输出。验收标准：同一条命令可重复得到预期结果。",
+          "source": [
+            "学生补充条件"
+          ]
+        },
+        {
+          "teacher": "teacher-research",
+          "text": "固定其余设置，只改一个变量，写下两次结果及可能的误差来源。在可交付性之外，我会再检查实验可信度。复用同一份成果，不另占时间。只在第二步检查：能说明变化来自哪个变量。若原始运行条件找不到，改用作者公开的最小样例，暂不声称已复现论文。",
+          "source": [
+            "学生补充条件"
+          ]
+        }
+      ],
+      "originalFuture": 17,
+      "unchanged": 0
+    },
+    {
+      "directive": "compare",
+      "msg": "我对比的是科研与开发，二选一哪个更好？",
+      "replies": [
+        {
+          "teacher": "teacher-engineering",
+          "text": "关于「我对比的是科研与开发，二选一哪个更好？」，完整系统展示面广，却难定位问题；能稳定触发一次故障再修复，更适合短时间交付。先看「时间有限，科研复现与工程实践先选哪个」。本周分段完成，共 120 分钟。对你而言，从「已有课程项目」取材，先做小样再决定要不要长期投入。判断凭据是同一条命令可重复得到预期结果。换台机器只照说明运行，第一处会卡在哪里？",
+          "source": [
+            "学生补充条件"
+          ]
+        },
+        {
+          "teacher": "teacher-research",
+          "text": "关于「我对比的是科研与开发，二选一哪个更好？」，当目标是进组时，我更看重能解释一次失败的记录；若面试临近，先给已有成果补验证，别再另开实验。在可交付性之外，我会再检查实验可信度。复用同一份成果，不另占时间。对你而言，从「已有课程项目」取材，先做小样再决定要不要长期投入。判断凭据是能说明变化来自哪个变量。哪一项观察会让你放弃现在的解释？",
+          "source": [
+            "学生补充条件"
+          ]
+        }
+      ],
+      "originalFuture": 17,
+      "unchanged": 0
+    },
+    {
+      "directive": "risk_check",
+      "msg": "有哪些风险需要避坑？",
+      "replies": [
+        {
+          "teacher": "teacher-engineering",
+          "text": "关于「有哪些风险需要避坑？」，若环境搭不起来，先用本地样例替代外部依赖；保留报错，暂不加功能。先看「时间有限，科研复现与工程实践先选哪个」。本周分段完成，共 120 分钟。保留「已有课程项目」的现有记录，功能清单不能暴露依赖缺失或异常输入。下次检查：同一条命令可重复得到预期结果。",
+          "source": [
+            "学生补充条件"
+          ]
+        },
+        {
+          "teacher": "teacher-research",
+          "text": "关于「有哪些风险需要避坑？」，若原始运行条件找不到，改用作者公开的最小样例，暂不声称已复现论文。在可交付性之外，我会再检查实验可信度。复用同一份成果，不另占时间。保留「已有课程项目」的现有记录，只跑通代码无法判断差异来自方法还是数据。下次检查：能说明变化来自哪个变量。",
+          "source": [
+            "学生补充条件"
+          ]
+        }
+      ],
+      "originalFuture": 17,
+      "unchanged": 0
+    }
+  ],
+  "revision": {
+    "replies": [
+      "本周仅工作日，共 120 分钟。60 分钟：从一个具体输入出发，保留失败日志，补一个先失败再通过的测试；60 分钟：在干净目录执行说明中的命令，对比修复前后的实际输出。验收标准：同一条命令可重复得到预期结果。",
+      "固定其余设置，只改一个变量，写下两次结果及可能的误差来源。在可交付性之外，我会再检查实验可信度。复用同一份成果，不另占时间。只在第二步检查：能说明变化来自哪个变量。若原始运行条件找不到，改用作者公开的最小样例，暂不声称已复现论文。"
+    ],
+    "hours": 2,
+    "originalFuture": 17,
+    "unchanged": 0
+  },
+  "replay": [
+    {
+      "title": "大二软工 8h/周：科研复现还是工程实践？",
+      "turns": 12,
+      "teacherTurns": 7,
+      "avgLen": 268,
+      "distinctMentors": 4,
+      "linked": 7,
+      "urls": [
+        "https://yz.chsi.com.cn/kyzx/jybzc/",
+        "https://summer-ospp.ac.cn/",
+        "https://yz.chsi.com.cn/tm/",
+        "https://www.ncss.cn/"
+      ],
+      "example": "你周六有 3.5 小时整块时间，其实刚好踩过科研入门的最低连续门槛。科研不是每天泡在实验室才能开始：周中零散的 45 分钟完全可以用来精读论文的方法章节、画实验对照表和记疑问，把配环境、跑基线代码和排查显存/依赖报错集中在周六整块解决。但前提是目标必须极度收敛——前 4 周只挑一篇与你已修操作系统或网络相关的开源顶会论文，做到成功跑通主表指标（误差控制在 2% 内）并写出 1 份可复查的失败案例笔记，先测自己是不是真能坐得住，再谈进组。"
+    },
+    {
+      "title": "大三计科：保研夏令营与暑期实习双线博弈",
+      "turns": 9,
+      "teacherTurns": 5,
+      "avgLen": 230,
+      "distinctMentors": 4,
+      "linked": 5,
+      "urls": [
+        "https://yz.chsi.com.cn/tm/",
+        "https://www.ncss.cn/",
+        "https://yz.chsi.com.cn/kyzx/jybzc/"
+      ],
+      "example": "你大三排前 12%，只要本校推免资格稳妥，夏令营和预推免就是一次不可逆的窗口——错过了 6–9 月就只能重新走考研。你现在缺论文并非死穴，头部 985 专硕看重的是“高绩点 + 扎实的机试代码力 + 可验证的工程/科研素养”。我建议把保研定为 70% 权重的绝对主线：4 月中旬前定好“冲 2 所、稳 4 所、保 2 所”梯度名单与个人陈述，5 月集中刷高频机试题并打磨一份拿得出手的核心项目材料。"
+    },
+    {
+      "title": "非科班跨方向切入大模型与焦虑节奏护航",
+      "turns": 8,
+      "teacherTurns": 5,
+      "avgLen": 241,
+      "distinctMentors": 4,
+      "linked": 5,
+      "urls": [
+        "https://www.moe.gov.cn/",
+        "https://yz.chsi.com.cn/kyzx/",
+        "https://summer-ospp.ac.cn/"
+      ],
+      "example": "先深吸一口气，你并不是“太晚了”，大二下起步恰恰比绝大多数人早了整整一年。你现在写不出一行代码，不是能力不行，而是十几个教程标签页制造了极强的决策瘫痪——大脑把刷攻略的疲劳错当成了“我学不会”。在任何技术老师给你开书单之前，我们先把节拍稳住：今晚先关掉所有让你焦虑的经验贴，把这周目标缩成极小的一件事——只保留 1 份文档，每天固定 30 分钟打开编辑器敲代码，只要敲完就立刻合上电脑奖励自己。先找回“我能推进”的掌控感，焦虑就会退下去一半。"
+    }
+  ],
+  "personas": [
+    {
+      "name": "林同学",
+      "percent": 61,
+      "picks": [
+        "teacher-research",
+        "teacher-engineering",
+        "teacher-postgrad"
+      ]
+    },
+    {
+      "name": "周同学",
+      "percent": 60,
+      "picks": [
+        "teacher-career",
+        "teacher-postgrad",
+        "teacher-engineering"
+      ]
+    },
+    {
+      "name": "陈同学",
+      "percent": 67,
+      "picks": [
+        "teacher-engineering",
+        "teacher-research",
+        "teacher-career"
+      ]
+    },
+    {
+      "name": "苏同学",
+      "percent": 59,
+      "picks": [
+        "teacher-research",
+        "teacher-engineering",
+        "teacher-postgrad"
+      ]
+    },
+    {
+      "name": "陆同学",
+      "percent": 65,
+      "picks": [
+        "teacher-engineering",
+        "teacher-career",
+        "T10_wellbeing"
+      ]
+    },
+    {
+      "name": "许同学",
+      "percent": 70,
+      "picks": [
+        "teacher-research",
+        "teacher-engineering",
+        "teacher-postgrad"
+      ]
+    }
+  ]
+}
