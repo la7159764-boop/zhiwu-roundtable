@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { ArrowRight, FileText, Stop, VolumeHigh } from 'reicon-vue'
 import campusURL from '../assets/seminar/hunnan.png'
 import roomURL from '../assets/seminar/seminar-room.webp'
@@ -21,7 +22,8 @@ import { isDarkTheme } from '../services/theme'
 import { toggleSpeak, ttsState } from '../services/tts'
 import AppIcon from './AppIcon.vue'
 import SpeechBlocks from './SpeechBlocks.vue'
-import { conversationShot, roomView } from './seminar/camera'
+import { roomView, tableShot } from './seminar/camera'
+import { seatPosition, shortestYaw, Turntable } from './seminar/turntable'
 import { createCampusSkins } from './seminar/campusSkins'
 import { perform, type Performer } from './seminar/motion'
 import { createWhitePerson, type WhitePersonTemplate } from './seminar/participant'
@@ -31,6 +33,7 @@ import '../styles/interview-stage.css'
 const props = withDefaults(defineProps<{
   roles: RoleSnapshot[]
   sceneKey?: string
+  turnId?: string
   cameraMode?: StageCameraMode
   activeRoleId?: string
   thinkingRoleId?: string
@@ -176,7 +179,8 @@ const fallbackDialogueArc = computed(() => {
 
 interface CharacterRig extends Performer {
   portrait: string
-  fromSeat?: { x: number, z: number, yaw: number, time: number }
+  worldSeat: { seatPos: THREE.Vector3 }
+  fromSeat?: { yaw: number, time: number }
   group: THREE.Group
   seatPos: THREE.Vector3
   baseRotY: number
@@ -189,6 +193,7 @@ interface CharacterRig extends Performer {
 }
 
 const people = new Map<string, CharacterRig>()
+const worldSeats: CharacterRig['worldSeat'][] = []
 const departing = new Map<CharacterRig, { time: number, scale: number }>()
 
 interface CameraPreset {
@@ -230,6 +235,7 @@ const renderCamera = new THREE.PerspectiveCamera()
 let renderer: THREE.WebGLRenderer
 let controls: OrbitControls
 let peopleGroup: THREE.Group
+let turntable: Turntable
 const hemiLight = new THREE.HemisphereLight()
 const windowSunLight = new THREE.DirectionalLight()
 const faceLight = new THREE.DirectionalLight()
@@ -241,9 +247,7 @@ let lastFrameTime = performance.now()
 let cameraTween: CameraTween | null = null
 let pointerStart = { x: 0, y: 0 }
 let isUserDragging = false
-let userOrbitCooldownUntil = 0
-let settledTarget = new THREE.Vector3(0, 1.02, 0)
-let hasSettledTarget = false
+let followAfterDrag = false
 
 // 3D Shuttle Depth Motes & Inter-Character Dialogue Visuals
 let softGlowTexture: THREE.CanvasTexture | null = null
@@ -278,7 +282,27 @@ let roomPanorama: THREE.Texture
 let campusTexture: THREE.Texture | null = null
 let architecture: ReturnType<typeof createSeminarRoom>
 let disposed = false
-const campusSkins = createCampusSkins()
+const lightweight = window.matchMedia('(max-width: 959px), (pointer: coarse)').matches
+const campusSkins = createCampusSkins(lightweight)
+const speaker = computed(() => {
+  if (props.cameraMode === 'role-inspect') return props.activeRoleId
+  if (props.cameraMode !== 'meeting-focus' && props.cameraMode !== 'overview') return undefined
+  return [ttsState.speakingRoleId, props.activeRoleId, props.linkToRoleId, props.thinkingRoleId]
+    .find(id => id && props.roles.some(role => role.id === id))
+})
+
+function followSpeaker(instant = false) {
+  if (!turntable || !controls || !whitePersonTemplate) return
+  if (isUserDragging) {
+    followAfterDrag = true
+    return
+  }
+  const id = speaker.value
+  const seat = id ? people.get(id)?.seatPos : undefined
+  // A manual orbit is respected until the next speaker takes the floor.
+  const yaw = cameraTween?.toAzimuth ?? currentAzimuth()
+  turntable.align(seat, yaw, performance.now(), instant || reducedMotion.matches)
+}
 
 function shortRoleName(name: string) {
   return name.split('·')[0]?.trim() || name
@@ -406,6 +430,26 @@ function createOakMaps(): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTextu
     rCtx.stroke()
   }
 
+  // A two-tone compass inlay is part of the oak texture. Its long point
+  // stays aligned to the same spot on the desk throughout the rotation.
+  ctx.translate(512, 512)
+  ctx.beginPath()
+  ctx.arc(0, 0, 152, 0, Math.PI * 2)
+  ctx.fillStyle = '#334f56'
+  ctx.fill()
+  ctx.lineWidth = 8
+  ctx.strokeStyle = '#e1b878'
+  ctx.stroke()
+  for (let point = 0; point < 4; point++) {
+    ctx.beginPath()
+    ctx.moveTo(-30, 0)
+    ctx.lineTo(0, point === 0 ? -134 : -88)
+    ctx.lineTo(30, 0)
+    ctx.fillStyle = point === 0 ? '#ffce81' : '#97b9b6'
+    ctx.fill()
+    ctx.rotate(Math.PI / 2)
+  }
+
   const map = new THREE.CanvasTexture(c)
   map.colorSpace = THREE.SRGBColorSpace
   map.anisotropy = 8
@@ -444,6 +488,17 @@ function createRealisticTable(): THREE.Group {
   top.receiveShadow = true
   group.add(top)
 
+  // The off-centre brass cable port and the grain make the tabletop's rotation readable.
+  const port = new THREE.Mesh(new THREE.CylinderGeometry(.049, .049, .006, 32),
+    new THREE.MeshStandardMaterial({ color: '#be9051', metalness: .47, roughness: .34 }))
+  port.name = 'Cable port'
+  port.position.set(.204, .784, .198)
+  const socket = new THREE.Mesh(new THREE.CylinderGeometry(.039, .039, .004, 32),
+    new THREE.MeshStandardMaterial({ color: '#403531', roughness: .55 }))
+  socket.position.y = .003
+  port.add(socket)
+  group.add(port)
+
   const column = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.21, 0.71, 40), metalBaseMat)
   column.position.y = 0.37
   column.castShadow = true
@@ -457,15 +512,25 @@ function createRealisticTable(): THREE.Group {
   return group
 }
 
-// Role-differentiated architectural figure seated at ergonomic chair with persona accent trim & nameplate.
-function seatPosition(index: number, total: number) {
-  // Keep the near pair out of the sightlines to the far seats, even at six.
-  const span = [0, 0, 1.55, 2.68, 3.12, 3.46, 3.86][total] ?? Math.PI * 1.26
-  const angle = Math.PI + (total === 1 ? 0 : (0.5 - index / (total - 1)) * span)
-  const seatRadius = 0.975
-  const seatPos = new THREE.Vector3(Math.sin(angle) * seatRadius, 0, Math.cos(angle) * seatRadius)
-  const baseRotY = Math.atan2(-seatPos.x, 0.22 - seatPos.z)
-  return { seatPos, baseRotY }
+// The chair is rigid, so its legs, cushions and trim need just three draw calls.
+function batchChair(chair: THREE.Group) {
+  const batches = new Map<THREE.Material, THREE.BufferGeometry[]>()
+  for (const mesh of chair.children) {
+    if (!(mesh instanceof THREE.Mesh)) continue
+    mesh.updateMatrix()
+    const part = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry
+    const parts = batches.get(mesh.material) ?? []
+    parts.push(part.applyMatrix4(mesh.matrix))
+    batches.set(mesh.material, parts)
+    if (part !== mesh.geometry) mesh.geometry.dispose()
+  }
+  chair.clear()
+  for (const [mat, parts] of batches) {
+    const merged = new THREE.Mesh(mergeGeometries(parts), mat)
+    merged.castShadow = true
+    chair.add(merged)
+    for (const part of parts) part.dispose()
+  }
 }
 
 function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): CharacterRig {
@@ -490,6 +555,7 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
     metalness: 0.25,
   })
   const chair = new THREE.Group()
+  chair.name = 'Chair'
   chair.position.z = -0.04
 
   const seat = new THREE.Mesh(new RoundedBoxGeometry(0.56, 0.075, 0.52, 4, 0.03), leatherMat)
@@ -544,6 +610,7 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
     leg.castShadow = true
     chair.add(leg)
   }
+  batchChair(chair)
   group.add(chair)
 
   // Broad contact shade under the seat and shoes, including in night lighting.
@@ -659,7 +726,9 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
   // Physical refractive water glass
   const glassCup = new THREE.Mesh(
     new THREE.CylinderGeometry(0.036, 0.031, 0.092, 24),
-    new THREE.MeshPhysicalMaterial({
+    lightweight ? new THREE.MeshStandardMaterial({
+      color: '#c2deef', transparent: true, opacity: .45, roughness: .22,
+    }) : new THREE.MeshPhysicalMaterial({
       color: '#f4f9ff',
       roughness: 0.06,
       metalness: 0.0,
@@ -674,6 +743,7 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
 
   return {
     portrait: portraitKey(role),
+    worldSeat: { seatPos: seatPos.clone() },
     group,
     seatPos,
     baseRotY,
@@ -780,7 +850,7 @@ function initSceneEffects() {
   speakerHalo.rotation.x = -Math.PI / 2
   speakerHalo.position.copy(speakerHaloPos)
   speakerHalo.visible = false
-  scene.add(speakerHalo)
+  turntable.add(speakerHalo)
 
   dialogueArcBeadMat = new THREE.SpriteMaterial({
     map: softGlowTexture,
@@ -793,12 +863,12 @@ function initSceneEffects() {
   dialogueArcBead = new THREE.Sprite(dialogueArcBeadMat)
   dialogueArcBead.scale.set(0.15, 0.15, 1)
   dialogueArcBead.visible = false
-  scene.add(dialogueArcBead)
+  turntable.add(dialogueArcBead)
 }
 
 function clearDialogueArc() {
   if (dialogueArcMesh) {
-    scene.remove(dialogueArcMesh)
+    turntable.remove(dialogueArcMesh)
     dialogueArcMesh.geometry.dispose()
     dialogueArcMesh = null
   }
@@ -827,7 +897,7 @@ function syncDialogueArc() {
     clearDialogueArc()
     return
   }
-  const key = `${fromId}->${toId}:${props.speechBubble?.turnId ?? ''}`
+  const key = `${fromId}->${toId}:${props.turnId ?? props.speechBubble?.turnId ?? ''}`
   if (key === activeDialogueKey && dialogueArcMesh) return
 
   clearDialogueArc()
@@ -848,7 +918,7 @@ function syncDialogueArc() {
     blending: THREE.AdditiveBlending,
   })
   dialogueArcMesh = new THREE.Mesh(tubeGeo, dialogueArcMat)
-  scene.add(dialogueArcMesh)
+  turntable.add(dialogueArcMesh)
   dialogueArcStartTime = performance.now()
   if (dialogueArcBead && dialogueArcBeadMat && !reducedMotion.matches) {
     dialogueArcBeadMat.color.copy(toRig.accentColor)
@@ -878,8 +948,7 @@ function rebuildPeople() {
     if (seated) {
       const { seatPos, baseRotY } = seatPosition(index, props.roles.length)
       if (!seatPos.equals(seated.seatPos)) {
-        const { x, z } = seated.group.position
-        seated.fromSeat = { x, z, yaw: seated.group.rotation.y, time: now }
+        seated.fromSeat = { yaw: seated.group.rotation.y, time: now }
         seated.seatPos.copy(seatPos)
         seated.baseRotY = baseRotY
       }
@@ -891,6 +960,8 @@ function rebuildPeople() {
     people.set(role.id, rig)
   })
   campusSkins.prune()
+  worldSeats.length = 0
+  for (const rig of people.values()) worldSeats.push(rig.worldSeat)
   syncDialogueArc()
 }
 
@@ -900,7 +971,6 @@ function currentAzimuth() {
 
 function cameraPresetForMode(mode: StageCameraMode): CameraPreset {
   const aspect = Math.max(.32, camera.aspect)
-  const portrait = aspect < 1
   const fit = (halfWidth: number, fov: number) =>
     Math.max(3.25, halfWidth / (Math.tan(THREE.MathUtils.degToRad(fov / 2)) * aspect))
 
@@ -909,49 +979,9 @@ function cameraPresetForMode(mode: StageCameraMode): CameraPreset {
     return { azimuth: -.18, radius: fit(.54, fov), y: 1.42, targetX: 0, targetY: .95, targetZ: -.82, fov }
   }
 
-  if (mode === 'role-inspect') {
-    const focal = props.activeRoleId ? people.get(props.activeRoleId) : undefined
-    if (focal) {
-      const azimuth = THREE.MathUtils.clamp(-focal.seatPos.x * .82, -.85, .85)
-      const fov = 21
-      return {
-        azimuth,
-        radius: fit(.40, fov),
-        y: 1.37,
-        targetX: focal.seatPos.x,
-        targetY: portrait ? .86 : 1.01,
-        targetZ: focal.seatPos.z,
-        fov,
-      }
-    }
-  }
-
-  if (mode === 'meeting-focus') {
-    const focalId = ttsState.speakingRoleId ?? props.activeRoleId ?? props.thinkingRoleId
-    const focal = focalId ? people.get(focalId) : undefined
-    if (focal) {
-      const partnerId = props.linkFromRoleId && props.linkFromRoleId !== focalId
-        ? props.linkFromRoleId
-        : (props.thinkingRoleId && props.thinkingRoleId !== focalId ? props.thinkingRoleId : undefined)
-      const partner = partnerId ? people.get(partnerId) : undefined
-      const isThinkingOnly = !props.activeRoleId && Boolean(props.thinkingRoleId)
-      const shot = conversationShot(
-        focal.seatPos,
-        partner?.seatPos,
-        Boolean(partner && props.linkFromRoleId && props.linkFromRoleId !== focalId),
-        aspect,
-        portrait,
-        isThinkingOnly,
-      )
-      return {
-        ...shot,
-        radius: Math.max(3.25, shot.radius),
-      }
-    }
-  }
-
-  const fov = 40
-  return { azimuth: 0, radius: fit(1.46, fov), y: 1.84, targetX: 0, targetY: 1, targetZ: 0, fov }
+  // One fixed room view for the entire discussion. The tabletop takes
+  // the new speaker to the far seat without slewing the room or camera.
+  return tableShot(aspect)
 }
 
 function buildShuttleCurve(target: CameraPreset) {
@@ -993,8 +1023,6 @@ function startCameraTransition(duration = 1050, isIntro = false) {
       target.targetZ + Math.cos(target.azimuth) * target.radius,
     )
     controls.target.set(target.targetX, target.targetY, target.targetZ)
-    settledTarget.copy(controls.target)
-    hasSettledTarget = true
     camera.fov = target.fov
     camera.updateProjectionMatrix()
     controls.update()
@@ -1103,43 +1131,35 @@ function updateLabels() {
   }
 
   const placed: PlacedLabel[] = []
-  const compact = height < 420
+  const compact = width < 600 || height < 420
   const minY = compact ? 32 : 60
   for (const role of props.roles) {
     const rig = people.get(role.id)
     if (!rig) continue
-    anchor.set(rig.group.position.x, 1.32, rig.group.position.z)
+    // World space includes the common parent rotation and the entry/exit motion.
+    anchor.set(0, 1.34, 0).applyMatrix4(rig.group.matrixWorld)
+    const foreground = anchor.x * renderCamera.position.x + anchor.z * renderCamera.position.z > .6
     anchor.project(renderCamera)
     const headX = Math.round((anchor.x * 0.5 + 0.5) * width)
     const headY = Math.round((-anchor.y * 0.5 + 0.5) * height)
     const hidden = Math.abs(anchor.z) > 1 || Math.abs(anchor.x) > 1 || Math.abs(anchor.y) > 1
 
-    anchor.set(rig.group.position.x, 1.19, rig.group.position.z)
-    anchor.project(renderCamera)
+    anchor.set(0, 1.19, 0).applyMatrix4(rig.group.matrixWorld).project(renderCamera)
     const templeX = Math.round((anchor.x * 0.5 + 0.5) * width)
     const templeY = Math.round((-anchor.y * 0.5 + 0.5) * height)
 
     const el = labelElements.get(role.id)
     const halfW = (el?.offsetWidth || 124) * 0.5
-    const y = Math.round(Math.max(minY, Math.min(height - 24, headY - (compact ? 9 : 24))))
+    const y = Math.round(THREE.MathUtils.clamp(foreground
+      ? templeY + (compact ? 61 : 113) : headY - (compact ? 6 : 16), minY, height - 10))
     const x = Math.round(Math.max(halfW + 10, Math.min(width - halfW - 10, headX)))
     placed.push({ roleId: role.id, headX, headY, templeX, templeY, x, y, halfW, hidden })
   }
 
-  // Spread small-screen labels in screen order before stacking them.
-  if (compact && placed.length > 1) {
-    const visible = placed.filter(item => !item.hidden).sort((a, b) => a.x - b.x)
-    const stride = (width - 12) / visible.length
-    if (stride >= 45) {
-      visible.forEach((item, i) => {
-        const center = Math.round(6 + (i + .5) * stride)
-        item.x = THREE.MathUtils.clamp(center, item.halfW + 4, width - item.halfW - 4)
-      })
-    }
-  }
+  // Reserve the speaker's position before placing nearby labels.
   // Move colliding labels up, never down over somebody's face.
-  placed.sort((a, b) => b.y - a.y)
-  const spacing = compact ? 32 : 44
+  placed.sort((a, b) => Number(b.roleId === speaker.value) - Number(a.roleId === speaker.value) || b.y - a.y)
+  const spacing = compact ? 29 : 44
   for (let i = 1; i < placed.length; i++) {
     const curr = placed[i]
     if (curr.hidden) continue
@@ -1147,7 +1167,13 @@ function updateLabels() {
     for (const prev of prior.sort((a, b) => b.y - a.y)) {
       if (Math.abs(curr.y - prev.y) < spacing) curr.y = prev.y - spacing
     }
-    if (curr.y < minY) curr.hidden = true
+    if (curr.y < minY) {
+      const leftSide = curr.headX < width / 2
+      curr.x = leftSide ? curr.halfW + 6 : width - curr.halfW - 6
+      curr.y = minY
+      curr.hidden = placed.slice(0, i).some(other => !other.hidden &&
+        Math.abs(curr.x - other.x) < other.halfW + curr.halfW && Math.abs(curr.y - other.y) < spacing)
+    }
   }
 
   for (const item of placed) {
@@ -1251,6 +1277,11 @@ function animate(time: number) {
   frameId = requestAnimationFrame(animate)
   if (!host.value?.offsetWidth || document.hidden) return
 
+  if (lightweight) {
+    const moving = turntable.moving || isUserDragging || cameraTween || departing.size
+    if (time - lastFrameTime < (moving ? 15 : 32)) return
+  }
+  turntable.advance(time, reducedMotion.matches)
   const tSec = time * 0.001
   const delta = Math.min(0.05, Math.max(0.001, (time - lastFrameTime) * 0.001))
   lastFrameTime = time
@@ -1314,8 +1345,6 @@ function animate(time: number) {
       introSettled.value = true
       flyInActive.value = false
       if (shuttleMotes) shuttleMotes.visible = false
-      settledTarget.copy(controls.target)
-      hasSettledTarget = true
       finishCinematicFlyIn()
       cameraTween = null
       controls.enabled = true
@@ -1366,9 +1395,8 @@ function animate(time: number) {
     if (rig.fromSeat) {
       const from = rig.fromSeat
       const mix = reducedMotion.matches ? 1 : THREE.MathUtils.smoothstep(time - from.time, 0, 420)
-      rig.group.position.set(from.x, 0, from.z).lerp(rig.seatPos, mix)
-      rig.group.position.setLength(rig.seatPos.length())
-      rig.group.rotation.y = THREE.MathUtils.lerp(from.yaw, rig.baseRotY, mix)
+      rig.group.rotation.y = from.yaw + shortestYaw(from.yaw, rig.baseRotY) * mix
+      rig.group.position.set(0, 0, -rig.seatPos.length()).applyQuaternion(rig.group.quaternion)
       if (mix === 1) rig.fromSeat = undefined
     } else if (entryEase < 1) {
       rig.group.position.copy(rig.seatPos).multiplyScalar(1 + .4 * (1 - entryEase))
@@ -1376,6 +1404,7 @@ function animate(time: number) {
       rig.group.position.copy(rig.seatPos)
     }
 
+    rig.worldSeat.seatPos.copy(rig.group.position).applyQuaternion(turntable.quaternion)
     let targetYaw = 0
     const partnerId = effectiveSpeakerId && effectiveSpeakerId !== roleId
       ? effectiveSpeakerId
@@ -1395,7 +1424,7 @@ function animate(time: number) {
       targetYaw = Math.sin(tSec * 0.55 + rig.phase) * 0.16
     }
 
-    const motionTurn = props.speechBubble?.turnId ?? props.sceneKey
+    const motionTurn = props.turnId ?? props.speechBubble?.turnId ?? props.sceneKey
     perform(rig, action, emotion, motionTurn, targetYaw, time, delta, reducedMotion.matches)
   }
 
@@ -1443,7 +1472,7 @@ function animate(time: number) {
   // Keep the same framing when a narrow viewport would place the eye through
   // a wall. Correct the render camera only so dragging back stays continuous.
   renderCamera.copy(camera)
-  const view = roomView(camera.position, controls.target, people.values())
+  const view = roomView(camera.position, controls.target, worldSeats)
   renderCamera.position.set(view.x, view.y, view.z)
   if (!flyInActive.value) renderCamera.lookAt(controls.target)
   if (view.scale < 1) {
@@ -1451,7 +1480,7 @@ function animate(time: number) {
     renderCamera.updateProjectionMatrix()
   }
   renderCamera.updateMatrixWorld()
-  if (time - lastShadowTime >= 50) {
+  if (!lightweight && time - lastShadowTime >= 50) {
     renderer.shadowMap.needsUpdate = true
     lastShadowTime = time
   }
@@ -1460,7 +1489,7 @@ function animate(time: number) {
 }
 
 function sizeRenderer(width: number, height: number) {
-  const budget = width < 600 ? 950_000 : 2_000_000
+  const budget = lightweight ? 480_000 : 2_000_000
   const scale = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(budget / (width * height)))
   renderer.setDrawingBufferSize(width, height, scale)
 }
@@ -1472,11 +1501,12 @@ function handleResize() {
   if (!width || !height) return
   const previousAspect = camera.aspect
   camera.aspect = width / height
+  if (!cameraTween) camera.fov = cameraPresetForMode(props.cameraMode).fov
   camera.updateProjectionMatrix()
   sizeRenderer(width, height)
   if (previousAspect === camera.aspect || isUserDragging) return
   if (cameraTween?.isCinematicDive) retargetFlyIn(cameraTween)
-  else startCameraTransition(320)
+  else if (cameraTween || props.cameraMode === 'student-third-person') startCameraTransition(320)
 }
 
 function onPointerDown(event: PointerEvent) {
@@ -1511,7 +1541,6 @@ function onPointerUp(event: PointerEvent) {
 
 function onControlsStart() {
   isUserDragging = true
-  userOrbitCooldownUntil = performance.now() + 7000
   if (cameraTween && !cameraTween.isCinematicDive) {
     cameraTween = null
   }
@@ -1519,8 +1548,10 @@ function onControlsStart() {
 
 function onControlsEnd() {
   isUserDragging = false
-  settledTarget.copy(controls.target)
-  hasSettledTarget = true
+  if (followAfterDrag) {
+    followAfterDrag = false
+    followSpeaker()
+  }
 }
 
 function showFallback() {
@@ -1564,7 +1595,7 @@ onMounted(async () => {
 
   renderer.domElement.className = 'roundtable-canvas'
   sizeRenderer(width, height)
-  renderer.shadowMap.enabled = true
+  renderer.shadowMap.enabled = !lightweight
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.type = THREE.PCFShadowMap
   renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -1575,15 +1606,13 @@ onMounted(async () => {
   controls.dampingFactor = 0.08
   controls.enablePan = false
   controls.zoomSpeed = 0.65
-  controls.minDistance = 3.25
+  controls.minDistance = 2.8
   controls.maxDistance = 12
-  controls.minPolarAngle = 1.30
+  controls.minPolarAngle = .96
   controls.maxPolarAngle = Math.PI / 2 - .02
   controls.minAzimuthAngle = -1.15
   controls.maxAzimuthAngle = 1.15
   controls.target.set(preset.targetX, preset.targetY, preset.targetZ)
-  settledTarget.copy(controls.target)
-  hasSettledTarget = true
   controls.addEventListener('start', onControlsStart)
   controls.addEventListener('end', onControlsEnd)
   controls.update()
@@ -1611,10 +1640,9 @@ onMounted(async () => {
   campusTexture.colorSpace = THREE.SRGBColorSpace
   architecture = createSeminarRoom(campusTexture)
   scene.add(architecture.room)
-  scene.add(createRealisticTable())
-
-  peopleGroup = new THREE.Group()
-  scene.add(peopleGroup)
+  turntable = new Turntable(createRealisticTable())
+  peopleGroup = turntable.seats
+  scene.add(turntable)
   initSceneEffects()
   applySceneTheme(isDarkTheme.value)
 
@@ -1638,9 +1666,7 @@ onMounted(async () => {
     if (disposed) return
     rebuildPeople()
     stageState.ready = true
-    if (!flyInActive.value && (props.cameraMode === 'meeting-focus' || props.cameraMode === 'role-inspect')) {
-      startCameraTransition(900, false)
-    }
+    followSpeaker(true)
   } catch (error) {
     if (!disposed) {
       cancelAnimationFrame(frameId)
@@ -1659,35 +1685,22 @@ watch(isDarkTheme, (dark) => {
 watch(() => props.roles, () => {
   if (webglFallback.value) return
   rebuildPeople()
+  followSpeaker()
   nextTick(updateLabels)
 }, { deep: true })
 
-watch(() => [props.cameraMode, props.sceneKey], ([nextMode]) => {
-  if (webglFallback.value) return
-  if (flyInActive.value && cameraTween?.isCinematicDive) {
-    retargetFlyIn(cameraTween)
-    return
-  }
-  if (nextMode === 'role-inspect') {
-    userOrbitCooldownUntil = 0
-  }
-  startCameraTransition(nextMode === 'role-inspect' ? 860 : 980, false)
-  syncDialogueArc()
+// Opening the invitation sheet changes the framing once. Subsequent turns
+// never start a camera tween. An explicit orbit/zoom remains available.
+watch(() => props.cameraMode === 'student-third-person', () => {
+  if (webglFallback.value || !camera) return
+  if (flyInActive.value && cameraTween?.isCinematicDive) retargetFlyIn(cameraTween)
+  else startCameraTransition(700)
 })
 
-watch(() => [props.activeRoleId, ttsState.speakingRoleId, props.thinkingRoleId, props.linkFromRoleId, props.linkToRoleId, props.speechBubble?.turnId], ([active, voice], [lastActive, lastVoice]) => {
+watch([speaker, () => props.turnId, () => props.cameraMode, () => props.sceneKey], () => {
   if (webglFallback.value) return
+  followSpeaker()
   syncDialogueArc()
-  if (flyInActive.value || !camera || !controls) return
-  if (props.cameraMode === 'role-inspect') {
-    userOrbitCooldownUntil = 0
-    startCameraTransition(840, false)
-    return
-  }
-  if (props.cameraMode === 'meeting-focus' && !isUserDragging &&
-      (active !== lastActive || voice !== lastVoice || performance.now() > userOrbitCooldownUntil)) {
-    startCameraTransition(570, false)
-  }
 })
 
 watch(() => props.flyInToken, (val, prev) => {

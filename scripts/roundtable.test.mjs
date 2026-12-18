@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { conversationShot, roomView } from '../src/components/seminar/camera.ts'
+import { PerspectiveCamera, Vector3 } from 'three'
+import { roomView, tableShot } from '../src/components/seminar/camera.ts'
 import { speechParts } from '../src/domain/speech.ts'
 
 test('气泡和记录按问题、讨论、结论展示，同类内容保留先后顺序', () => {
@@ -18,24 +19,17 @@ const left = { x: -.96, z: -.18 }
 const middle = { x: 0, z: -.975 }
 const right = { x: .96, z: -.18 }
 
-for (const [name, aspect] of [['竖屏',390/844], ['投屏',16/9]]) {
-  test(name + '发言换人时镜头转向新发言人，追问和回应都保留双方', () => {
-    const shot = (who, previous, paired = false) =>
-      conversationShot(who,previous,paired,aspect,aspect<1,false)
-    const opening = shot(left)
-    const reply = shot(middle,left)
-    assert.ok(Math.abs(opening.azimuth - reply.azimuth) > .25, '转镜幅度太小')
-    assert.ok(Math.abs(opening.targetX - reply.targetX) > .5, '镜头仍固定在全桌中心')
-    const question = shot(left,right,true)
-    const answer = shot(right,left,true)
-    assert.ok(question.targetX < 0 && answer.targetX > 0, '互换发言人后仍在使用同一构图')
-    for (const view of [question,answer]) {
-      for (const seat of [left,right]) {
-        const x = seat.x - view.targetX
-        const z = seat.z - view.targetZ
-        const depth = view.radius - x*Math.sin(view.azimuth) - z*Math.cos(view.azimuth)
-        const offset = x*Math.cos(view.azimuth) - z*Math.sin(view.azimuth)
-        assert.ok(Math.abs(offset)+.25 < depth*aspect*Math.tan(view.fov*Math.PI/360), '双人镜头裁掉了对话者')
+for (const [name, aspect] of [['竖屏',366/398], ['横屏',404/170], ['桌面',854/794]]) {
+  test(name + '固定机位能容纳旋转中的全部座位', () => {
+    const view = tableShot(aspect)
+    const camera = new PerspectiveCamera(view.fov, aspect, .04, 60)
+    camera.position.set(0, view.y, view.radius)
+    camera.lookAt(0, view.targetY, 0)
+    camera.updateMatrixWorld()
+    for (let az = 0; az < 2*Math.PI; az += .01) {
+      for (const y of [.65, 1.38]) {
+        const point = new Vector3(1.15*Math.sin(az), y, 1.15*Math.cos(az)).project(camera)
+        assert.ok(Math.abs(point.x) < 1 && Math.abs(point.y) < 1, '旋转过程中身体或脸部被裁切')
       }
     }
   })

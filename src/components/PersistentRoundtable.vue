@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onUnmounted, ref } from 'vue'
-import { Capacitor } from '@capacitor/core'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import type { RoleSnapshot } from '../domain/interview'
 import {
   stageState,
@@ -11,17 +11,42 @@ import {
   triggerStageSelectRole,
 } from '../services/stageState'
 import ParticipantEditDialog from './ParticipantEditDialog.vue'
-import MobileRoundtable from './MobileRoundtable.vue'
+import MobileCaption from './MobileCaption.vue'
 
 const RoundtableScene = defineAsyncComponent(() => import('./RoundtableScene.vue'))
-// The native app, phone preview and mobile browsers never need the Three.js chunk.
-const phone = window.matchMedia('(max-width: 959px), (pointer: coarse)')
-const mobile = ref(Capacitor.isNativePlatform() || phone.matches)
-function updateViewport() {
-  mobile.value = Capacitor.isNativePlatform() || phone.matches
+const route = useRoute()
+const container = ref<HTMLElement>()
+const portraitLayout = window.matchMedia('(max-width: 959px)')
+const compact = ref(portraitLayout.matches)
+const smallMeeting = computed(() => compact.value && route.name === 'interview')
+const layoutObserver = new ResizeObserver(measureDock)
+function measureDock() {
+  const dock = document.querySelector<HTMLElement>('.iv-mobile-dock')
+  if (container.value && smallMeeting.value && dock) {
+    container.value.style.setProperty('--dock-top', dock.offsetTop + 'px')
+  }
 }
-phone.addEventListener('change', updateViewport)
-onUnmounted(() => phone.removeEventListener('change', updateViewport))
+function watchDock() {
+  layoutObserver.disconnect()
+  if (!smallMeeting.value) return
+  const dock = document.querySelector('.iv-mobile-dock')
+  if (dock) layoutObserver.observe(dock)
+  measureDock()
+}
+function updateLayout() {
+  compact.value = portraitLayout.matches
+  measureDock()
+}
+onMounted(() => {
+  watchDock()
+  window.addEventListener('resize', updateLayout)
+})
+watch([smallMeeting, () => stageState.sceneKey, () => stageState.condensedProgress,
+  () => stageState.inspectedRoleId, () => Boolean(stageState.speechBubble)], watchDock, { flush: 'post' })
+onUnmounted(() => {
+  layoutObserver.disconnect()
+  window.removeEventListener('resize', updateLayout)
+})
 
 const dragActive = ref(false)
 const participantDialog = ref<InstanceType<typeof ParticipantEditDialog>>()
@@ -65,15 +90,19 @@ function handleSelectRole(role: RoleSnapshot) {
 
 <template>
   <section
+    ref="container"
     v-show="stageState.visible"
     class="persistent-roundtable"
     :class="{
+      'is-small-meeting': smallMeeting,
       'is-condensed': stageState.condensedProgress > 0.85,
       'is-student-focus': stageState.cameraMode === 'student-third-person',
     }"
     :style="stageMotionStyle"
     aria-label="圆桌主舞台"
   >
+    <MobileCaption v-if="smallMeeting && stageState.speechBubble && stageState.condensedProgress < .62"
+      :bubble="stageState.speechBubble" />
     <div
       class="roundtable-panel"
       :class="{ 'is-role-dragover': dragActive }"
@@ -82,10 +111,9 @@ function handleSelectRole(role: RoleSnapshot) {
       @dragleave="onDragLeave"
       @drop="onDrop"
     >
-      <MobileRoundtable v-if="mobile" @select="handleSelectRole" />
       <RoundtableScene
-        v-else
         :roles="stageState.roles"
+        :turn-id="stageState.turnId"
         :scene-key="stageState.sceneKey"
         :camera-mode="stageState.cameraMode"
         :active-role-id="stageState.inspectedRoleId ?? stageState.activeRoleId"
@@ -95,7 +123,7 @@ function handleSelectRole(role: RoleSnapshot) {
         :role-actions="stageState.roleActions"
         :role-emotions="stageState.roleEmotions"
         :fly-in-token="stageState.flyInToken"
-        :speech-bubble="stageState.speechBubble"
+        :speech-bubble="smallMeeting ? null : stageState.speechBubble"
         :labels-visible="stageState.condensedProgress < 0.62"
         @select="handleSelectRole"
         @bubble-click="triggerStageBubbleClick"
@@ -106,3 +134,50 @@ function handleSelectRole(role: RoleSnapshot) {
     <ParticipantEditDialog ref="participantDialog" @save="triggerStageSaveRole" />
   </section>
 </template>
+
+<style scoped>
+/* Keep the entire room between the fixed conversation tools and composer. */
+.persistent-roundtable.is-small-meeting {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  top: calc(118px + var(--safe-top));
+  bottom: auto;
+  width: calc(100% - 24px);
+  max-width: 536px;
+  height: max(150px, calc(var(--dock-top, 100dvh - 240px) - 126px - var(--safe-top)));
+  overflow: hidden;
+  background: transparent;
+}
+.is-small-meeting .roundtable-panel {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  border-radius: 22px;
+  box-shadow: var(--glass-shadow);
+  overflow: hidden;
+}
+@media (max-width: 959px) and (orientation: landscape) and (max-height: 560px) {
+  .persistent-roundtable.is-small-meeting {
+    left: 10px;
+    right: auto;
+    top: calc(65px + var(--safe-top));
+    width: calc(51% - 16px);
+    height: calc(100dvh - 146px - var(--safe-top) - var(--safe-bottom));
+  }
+  :global(.mobile-app-shell[data-route='interview'] .stage-top-slot) {
+    position: fixed;
+    top: calc(58px + var(--safe-top));
+    width: 49%;
+    right: 0;
+  }
+  :global(.mobile-app-shell[data-route='interview'] .iv-mobile-dock.meeting-bottom-dock) {
+    width: calc(49% - 20px);
+    left: auto;
+    right: 10px;
+    transform: none;
+    max-height: calc(100dvh - 202px - var(--safe-bottom) - var(--safe-top));
+    overflow-y: auto;
+  }
+}
+</style>

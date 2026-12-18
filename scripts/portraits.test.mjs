@@ -34,52 +34,56 @@ function readModel(path) {
   return { gltf, view, rig: { joints, matrices } }
 }
 
-test('37 个彩色模型可用圆桌骨架驱动，Draco 解码后各超过 10 万个三角面', async t => {
-  assert.equal(ids.length, 37)
-  assert.equal(ids.filter(id => roleType(id) === 'student').length, 14)
-  const sources = readdirSync(new URL('../blender/portraits/', import.meta.url))
-  for (const id of ids) assert.ok(sources.includes(`${id}.blend`), `缺少 ${id} 的可编辑源文件`)
-  const { rig } = readModel('models/white-person.glb')
-  // 在 Node 中加载网页使用的同一套解码器，实际检查压缩数据。
-  const init = runInNewContext(read('draco/draco_wasm_wrapper.js') + '\nDracoDecoderModule', { console })
-  const draco = await init({ wasmBinary: read('draco/draco_decoder.wasm') })
-  const decoder = new draco.Decoder()
-  const colors = new draco.DracoUInt16Array()
-  t.after(() => [colors, decoder].forEach(obj => draco.destroy(obj)))
-  const models = new Set()
-  for (const id of ids) {
-    const model = readModel(`portraits/${id}.glb`)
-    const { meshes, accessors } = model.gltf
-    assert.deepEqual(model.rig, rig, id)
-    assert.equal(meshes.length, 1, id)
-    assert.equal(meshes[0].name, id)
-    assert.equal(meshes[0].primitives.length, 1, id)
-    const [part] = meshes[0].primitives
-    assert.equal(part.mode ?? 4, 4, id)
-    const { attributes, bufferView } = part.extensions.KHR_draco_mesh_compression
-    const bytes = model.view(bufferView)
-    const digest = hash('sha256', bytes)
-    assert.ok(!models.has(digest), `${id} 的网格与其他角色重复`)
-    models.add(digest)
-    const mesh = new draco.Mesh()
-    assert.ok(decoder.DecodeArrayToMesh(bytes, bytes.length, mesh).ok(), id)
-    assert.ok(mesh.num_faces() > 100_000, `${id} 只有 ${mesh.num_faces()} 面`)
-    assert.equal(accessors[part.indices].count, mesh.num_faces() * 3, id)
-    for (const name of ['POSITION', 'NORMAL', 'COLOR_0', 'JOINTS_0', 'WEIGHTS_0']) {
-      assert.equal(accessors[part.attributes[name]]?.count, mesh.num_points(), `${id} ${name}`)
-      assert.ok(Number.isInteger(attributes[name]), `${id} ${name}`)
+for (const mobile of [false, true]) {
+  test(mobile ? '37 个手机模型保留相同骨骼、颜色和约 2.4 万三角面' :
+    '37 个高精度人物可用圆桌骨架驱动，Draco 解码后各超过 10 万个三角面', async t => {
+    assert.equal(ids.length, 37)
+    assert.equal(ids.filter(id => roleType(id) === 'student').length, 14)
+    const sources = readdirSync(new URL('../blender/portraits/', import.meta.url))
+    for (const id of ids) assert.ok(sources.includes(`${id}.blend`), `缺少 ${id} 的可编辑源文件`)
+    const { rig } = readModel('models/white-person.glb')
+    // 在 Node 中加载网页使用的同一套解码器，实际检查压缩数据。
+    const init = runInNewContext(read('draco/draco_wasm_wrapper.js') + '\nDracoDecoderModule', { console })
+    const draco = await init({ wasmBinary: read('draco/draco_decoder.wasm') })
+    const decoder = new draco.Decoder()
+    const colors = new draco.DracoUInt16Array()
+    t.after(() => [colors, decoder].forEach(obj => draco.destroy(obj)))
+    const models = new Set()
+    for (const id of ids) {
+      const model = readModel(`portraits/${mobile ? "mobile/" : ""}${id}.glb`)
+      const { meshes, accessors } = model.gltf
+      assert.deepEqual(model.rig, rig, id)
+      assert.equal(meshes.length, 1, id)
+      assert.equal(meshes[0].name, id)
+      assert.equal(meshes[0].primitives.length, 1, id)
+      const [part] = meshes[0].primitives
+      assert.equal(part.mode ?? 4, 4, id)
+      const { attributes, bufferView } = part.extensions.KHR_draco_mesh_compression
+      const bytes = model.view(bufferView)
+      const digest = hash('sha256', bytes)
+      assert.ok(!models.has(digest), `${id} 的网格与其他角色重复`)
+      models.add(digest)
+      const mesh = new draco.Mesh()
+      assert.ok(decoder.DecodeArrayToMesh(bytes, bytes.length, mesh).ok(), id)
+      if (mobile) assert.ok(mesh.num_faces() >= 23_900 && mesh.num_faces() <= 24_100, id)
+      else assert.ok(mesh.num_faces() > 100_000, `${id} 只有 ${mesh.num_faces()} 面`)
+      assert.equal(accessors[part.indices].count, mesh.num_faces() * 3, id)
+      for (const name of ['POSITION', 'NORMAL', 'COLOR_0', 'JOINTS_0', 'WEIGHTS_0']) {
+        assert.equal(accessors[part.attributes[name]]?.count, mesh.num_points(), `${id} ${name}`)
+        assert.ok(Number.isInteger(attributes[name]), `${id} ${name}`)
+      }
+      const color = decoder.GetAttributeByUniqueId(mesh, attributes.COLOR_0)
+      assert.equal(color.num_components(), 4, id)
+      assert.ok(decoder.GetAttributeUInt16ForAllPoints(mesh, color, colors), id)
+      const palette = new Set()
+      for (let i = 0; i < colors.size() && palette.size < 8; i += 4) {
+        palette.add([colors.GetValue(i), colors.GetValue(i + 1), colors.GetValue(i + 2)].join())
+      }
+      assert.ok(palette.size >= 8, `${id} 缺少面部和服饰颜色`)
+      draco.destroy(mesh)
     }
-    const color = decoder.GetAttributeByUniqueId(mesh, attributes.COLOR_0)
-    assert.equal(color.num_components(), 4, id)
-    assert.ok(decoder.GetAttributeUInt16ForAllPoints(mesh, color, colors), id)
-    const palette = new Set()
-    for (let i = 0; i < colors.size() && palette.size < 8; i += 4) {
-      palette.add([colors.GetValue(i), colors.GetValue(i + 1), colors.GetValue(i + 2)].join())
-    }
-    assert.ok(palette.size >= 8, `${id} 缺少面部和服饰颜色`)
-    draco.destroy(mesh)
-  }
-})
+  })
+}
 
 test('每个模型对应独立的 640 × 640 WebP 头像', () => {
   const images = new Set()

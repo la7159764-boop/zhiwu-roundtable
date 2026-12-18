@@ -2204,37 +2204,37 @@
 
 @media (max-width: 959px) {
   .rt-fallback-stage {
-    justify-content: flex-start;
-    padding: 58px 12px 176px;
+    justify-content: center;
+    padding: 12px;
     gap: 10px;
   }
 
-  .mobile-app-shell[data-route='setup'] .roundtable-person-label {
+  .mobile-app-shell:is([data-route='setup'], [data-route='interview']) .roundtable-person-label {
     max-width: 85px;
     min-height: 28px;
     font-size: 11px;
   }
 
-  .mobile-app-shell[data-route='setup'] .rt-role-pill .rt-role-stance {
+  .mobile-app-shell:is([data-route='setup'], [data-route='interview']) .rt-role-pill .rt-role-stance {
     display: none;
   }
 
-  .mobile-app-shell[data-route='setup'] .rt-role-avatar-ring {
+  .mobile-app-shell:is([data-route='setup'], [data-route='interview']) .rt-role-avatar-ring {
     padding: 0;
     border-width: 1px;
   }
 
-  .mobile-app-shell[data-route='setup'] .roundtable-person-name {
+  .mobile-app-shell:is([data-route='setup'], [data-route='interview']) .roundtable-person-name {
     max-width: 4em;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .mobile-app-shell[data-route='setup'] .roundtable-labels:has(:nth-child(5)) .rt-role-avatar-ring {
+  .mobile-app-shell:is([data-route='setup'], [data-route='interview']) .roundtable-labels:has(:nth-child(5)) .rt-role-avatar-ring {
     display: none;
   }
 
-  .mobile-app-shell[data-route='setup'] .rt-role-avatar-ring .avatar-img {
+  .mobile-app-shell:is([data-route='setup'], [data-route='interview']) .rt-role-avatar-ring .avatar-img {
     width: 17px;
     height: 17px;
   }
@@ -2400,6 +2400,23 @@
 .iv-stage .meeting-dock-actions {
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.iv-mobile-dock .meeting-dock-actions {
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+
+.iv-mobile-dock .meeting-dock-actions > :is(.meeting-primary-btn, .meeting-icon-chip, .meeting-step-chip) {
+  padding-inline: 8px;
+  min-width: 38px;
+  font-size: 13px;
+}
+
+@media (max-width: 360px) {
+  .iv-mobile-dock .meeting-step-chip .reicon-frame {
+    display: none;
+  }
 }
 
 .iv-stage .ppc-obsidian-chips {

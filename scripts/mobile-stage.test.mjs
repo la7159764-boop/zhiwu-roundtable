@@ -1,94 +1,105 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
-import { seatPose, shotSteps, wheelSteps, wheelTrack } from '../src/components/seminar/seatWheel.ts'
+import { Group, PerspectiveCamera, Scene, Vector3 } from 'three'
+import { seatPosition, shortestYaw, Turntable } from '../src/components/seminar/turntable.ts'
 
-const files = new URL('../public/', import.meta.url)
+const world = node => node.getWorldPosition(new Vector3())
+const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-7, actual + ' != ' + expected)
 
-test('手机舞台使用透明 WebP 三视角与独立日夜背景', () => {
-  const people = readdirSync(new URL('portraits/', files)).filter(name => name.endsWith('.glb'))
-  assert.equal(people.length, 37)
-  function webp(name, w, h, alpha) {
-    const data = readFileSync(new URL('stage/' + name + '.webp', files))
-    assert.equal(data.toString('ascii', 0, 4), 'RIFF')
-    assert.equal(data.toString('ascii', 8, 12), 'WEBP')
-    assert.equal(data.readUInt32LE(4) + 8, data.length)
-    const frame = data.indexOf('VP8 ')
-    assert.ok(frame >= 12, name)
-    assert.equal(data.readUInt16LE(frame + 14), w, name)
-    assert.equal(data.readUInt16LE(frame + 16), h, name)
-    if (alpha) assert.ok(data.indexOf('ALPH') > 0, name)
-    return data
+function room(count) {
+  const scene = new Scene()
+  const walls = new Group()
+  const camera = new PerspectiveCamera()
+  const table = new Group()
+  const board = new Turntable(table)
+  const port = new Group()
+  port.position.set(.204, .784, .198)
+  table.add(port)
+  scene.add(walls, camera, board)
+  camera.position.set(0, 2.27, 3.9)
+  walls.position.set(-2, 1.6, -2.65)
+  const anchors = [port]
+  for (let i = 0; i < count; i++) {
+    const seat = new Group()
+    const { seatPos, baseRotY } = seatPosition(i, count)
+    seat.position.copy(seatPos)
+    seat.rotation.y = baseRotY
+    board.seats.add(seat)
+    for (const [y, z] of [[.47, -.04], [1.16, 0], [.8, .54]]) {
+      const point = new Group()
+      point.position.set(0, y, z)
+      seat.add(point)
+      anchors.push(point)
+    }
   }
-  for (const file of people) {
-    const images = new Set(['left', 'front', 'right'].map(angle => {
-      const image = webp(file.slice(0, -4) + '-' + angle, 608, 480, true)
-      return image.toString('base64')
-    }))
-    assert.equal(images.size, 3, file)
-  }
-  webp('desk', 1200, 440, true)
-  assert.ok(!webp('campus-day', 1664, 896).equals(webp('campus-night', 1664, 896)))
-})
+  scene.updateMatrixWorld(true)
+  return { scene, board, walls, camera, anchors }
+}
 
-const shot = (count, focus, width = 390, height = 338) => ({
-  width, height, keys: Array.from({length: count}, (_, i) => String(i)), focus,
-})
-
-test('沿较短方向轮转，首尾相邻，同一发言人刷新不重转，换阵容不沿用旧座位', () => {
-  assert.equal(wheelSteps(5, 0, 6), 1)
-  assert.equal(wheelSteps(0, 5, 6), -1)
-  assert.equal(wheelSteps(2, 3, 4), 1)
-  assert.equal(wheelSteps(3, 2, 4), -1)
-  assert.equal(wheelSteps(2, 2, 4), 0)
-  assert.equal(shotSteps(shot(3, 1), shot(4, 2)), 0)
-  assert.equal(shotSteps(shot(3, 1), { ...shot(3, 0), keys: ['1', '0', '2'] }), 0)
-})
-
-test('2 至 6 人每种换人路径都从旧席平滑切换至新发言人的正面', () => {
+test('从 2 至 6 人任意切换，桌面、椅子、人物与桌上物件保持同一刚体变换', () => {
   for (let n = 2; n <= 6; n++) {
-    for (let from = 0; from < n; from++) {
-      for (let to = 0; to < n; to++) {
+    const { scene, board, walls, camera, anchors } = room(n)
+    const original = anchors.map(world)
+    const roomMatrix = walls.matrixWorld.clone()
+    const cameraMatrix = camera.matrixWorld.clone()
+    const seats = board.seats.children
+    for (const from of seats) {
+      for (const to of seats) {
         if (from === to) continue
-        const before = shot(n, from)
-        const after = shot(n, to)
-        const steps = shotSteps(before, after)
-        assert.ok(steps !== 0 && Math.abs(steps) <= n/2)
-        for (let i = 0; i < n; i++) {
-          const path = wheelTrack(before, after, i)
-          const end = path.at(-1)
-          assert.deepEqual(path[0], seatPose(before, i))
-          if (end.opacity > 0) assert.deepEqual(end, seatPose(after, i))
-          if (i === to) {
-            assert.equal(end.x, after.width / 2)
-            assert.equal(end.view, 'front')
-            assert.equal(end.opacity, 1)
-          }
-          for (let j = 1; j < path.length; j++) {
-            const prev = path[j - 1], curr = path[j]
-            if (prev.opacity && curr.opacity) assert.ok(Math.abs(curr.x - prev.x) < 20)
+        board.align(from.position, 0, 0, true)
+        const begin = board.rotation.y
+        board.align(to.position, 0, 0, false)
+        assert.ok(board.moving)
+        for (let ms = 0; ms <= 900; ms += 30) {
+          board.advance(ms)
+          scene.updateMatrixWorld(true)
+          assert.ok(camera.matrixWorld.equals(cameraMatrix))
+          assert.ok(walls.matrixWorld.equals(roomMatrix))
+          for (const [i, part] of anchors.entries()) {
+            const expected = original[i].clone().applyAxisAngle(new Vector3(0, 1, 0), board.rotation.y)
+            close(world(part).distanceTo(expected), 0)
           }
         }
+        assert.equal(board.moving, false)
+        assert.ok(Math.abs(board.rotation.y - begin) <= Math.PI + 1e-7)
+        close(world(to).x, 0)
+        close(world(to).z, -.975)
       }
     }
   }
 })
 
-test('竖屏、横屏和多人全景下各席名称留在可见区', () => {
-  for (const [w, h] of [[336, 214], [366, 284], [390, 398], [405, 132]]) {
-    for (let count = 1; count <= 6; count++) {
-      const group = shot(count, -1, w, h)
-      const poses = group.keys.map((_, i) => seatPose(group, i))
-      for (let i = 0; i < count; i++) {
-        assert.ok(poses[i].x > 24 && poses[i].x < w - 24)
-        if (i) assert.ok(poses[i].x > poses[i-1].x)
-        assert.ok(poses[i].y + 26 < h)
-      }
-      group.focus = 0
-      for (let i = 0; i < count; i++) {
-        const pose = seatPose(group, i)
-        if (pose.opacity) assert.ok(pose.x > 36 && pose.x < w - 36)
-      }
+test('首尾座位只转一格，同一发言人不重播，连续发言从当前角度接续', () => {
+  const { board } = room(6)
+  const seats = board.seats.children
+  board.align(seats[5].position, 0, 0, true)
+  const start = board.rotation.y
+  board.align(seats[0].position, 0, 0, false)
+  board.advance(530)
+  close(Math.abs(board.rotation.y - start), Math.PI / 3)
+  board.align(seats[0].position, 0, 531, false)
+  assert.equal(board.moving, false)
+  board.align(seats[1].position, 0, 532, false)
+  board.advance(710)
+  const mid = board.rotation.y
+  board.align(seats[4].position, 0, 710, false)
+  board.advance(710)
+  close(mid, board.rotation.y)
+  board.advance(1700)
+  close(world(seats[4]).z, -.975)
+})
+
+test('手动环视后仍按当前观察方向对位，减少动态效果立即停稳', () => {
+  const { board } = room(4)
+  for (const azimuth of [-1.15, -.2, 0, .55, 1.15]) {
+    for (const seat of board.seats.children) {
+      board.align(seat.position, azimuth, 0, true)
+      assert.equal(board.moving, false)
+      const { x, z } = world(seat)
+      close(shortestYaw(Math.atan2(x, z), azimuth + Math.PI), 0)
     }
   }
+  board.align(undefined, 0, 0, false)
+  board.advance(5, true)
+  close(shortestYaw(board.rotation.y, 0), 0)
 })

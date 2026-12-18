@@ -4,15 +4,19 @@
 
 角色卡片从 `public/portraits/` 加载同名的 640 × 640 WebP。桌面端只请求已入席人物的 Draco 压缩 GLB。每人有一个网格、一个材质和 16 根骨骼。实际绘制使用原网格，光标拾取使用跟随骨骼的包围盒。解码失败时保留原有校园模型作为后备，无 WebGL 时使用同一人物的平面画像。
 
-## 手机端
+## 房间和圆桌
 
-原生应用、宽度不超过 959 像素的视口和采用触控主指针的设备使用 `MobileRoundtable.vue`。场景只载入当前席位的透明 WebP 三视角、桌面和当前主题的校园窗景，不加载 Three.js、GLB 或 Draco。发言人变化时按环形座位的较短路径转镜，落座后不持续运行渲染循环。系统开启减少动态效果时直接就位。
+手机和桌面共用 Three.js 房间。圆桌、椅子、人物、桌面道具和发言指示位于同一个旋转组。发言变化时，只旋转这个组，沿最短方向把发言人送到观察者对面。房间、窗景、灯光和相机都独立于桌子。用户仍可以手动环视。减少动态效果模式下圆桌直接对位。
 
-更新 .blend 后，从仓库根目录运行以下命令重新生成 `public/stage/`。可以在末尾添加 `-- stu-research-eng teacher-research` 只更新指定人物，或使用 `-- room desk` 更新环境和桌面。座位层在桌面高度裁切，保留统一的正交视距和透明边界。执行 `node --test scripts/mobile-stage.test.mjs` 校验资源和 2 至 6 人的换席路径。
+小屏和触控设备按需加载 `public/portraits/mobile/` 中的轻量 3D 模型。每人约 2.4 万个三角面，共用高精度版本的骨架。Blender 在导出时将局部环境遮蔽烘焙到顶点颜色。房间灯光仍在渲染时生效。只有 WebGL 不可用或基础骨架加载失败时才启用平面后备视图。
+
+调整人物源文件后，在仓库根目录运行以下命令更新手机网格。末尾可加 `-- stu-research-eng teacher-research` 只处理指定人物。
 
 ```powershell
-& 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' -b --factory-startup --python-exit-code 1 -P blender/mobile_stage.py
+& 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' -b --factory-startup --python-exit-code 1 -P blender/mobile_meshes.py
 ```
+
+`node --test scripts/mobile-stage.test.mjs` 检查 2 至 6 人换席时物体相对位置、跨首尾旋转、连续切换与手动环视后的对位。
 
 ## 重建
 

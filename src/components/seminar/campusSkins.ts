@@ -55,7 +55,7 @@ function applySkin(body: WhitePersonRig, target: SkinnedMesh, { mesh, bounds }: 
   }
 }
 
-export function createCampusSkins() {
+export function createCampusSkins(lightweight = false) {
   let templatePromise: Promise<WhitePersonTemplate> | undefined
   const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`).setWorkerLimit(2)
   const loader = new GLTFLoader().setDRACOLoader(draco)
@@ -145,7 +145,9 @@ export function createCampusSkins() {
     const target = body.object.getObjectByProperty('isSkinnedMesh', true)
     if (!(target instanceof SkinnedMesh)) return
     for (const entry of entries.values()) entry.seats.delete(body)
-    request(body, target, `portraits/${portraitKey(role)}`, `models/${campusModel(role)}`)
+    const portrait = portraitKey(role)
+    const path = lightweight ? `portraits/mobile/${portrait}` : `portraits/${portrait}`
+    request(body, target, path, lightweight ? `portraits/${portrait}` : `models/${campusModel(role)}`)
   }
 
   // Rebuilding a table replaces every seat. Keep shared assets and pending

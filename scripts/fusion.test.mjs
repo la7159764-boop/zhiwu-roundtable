@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
-import { conversationShot, roomView } from '../src/components/seminar/camera.ts'
+import { roomView, tableShot } from '../src/components/seminar/camera.ts'
 import { speechParts } from '../src/domain/speech.ts'
 
 test('气泡和记录按问题、讨论、结论分层展示，同类内容保留先后顺序', () => {
@@ -19,16 +19,13 @@ const middle = { x: 0, z: -0.975 }
 const right = { x: 0.96, z: -0.18 }
 
 for (const [name, aspect] of [['竖屏', 390 / 844], ['投屏', 16 / 9]]) {
-  test(name + '发言换人时镜头转向新发言人，追问和回应都保留双方', () => {
-    const shot = (who, previous, paired = false) =>
-      conversationShot(who, previous, paired, aspect, aspect < 1, false)
-    const opening = shot(left)
-    const reply = shot(middle, left)
-    assert.ok(Math.abs(opening.azimuth - reply.azimuth) > 0.25, '转镜幅度太小')
-    assert.ok(Math.abs(opening.targetX - reply.targetX) > 0.5, '镜头仍固定在全桌中心')
-    const question = shot(left, right, true)
-    const answer = shot(right, left, true)
-    assert.ok(question.targetX < 0 && answer.targetX > 0, '互换发言人后仍在使用同一构图')
+  test(name + '整桌构图固定在房间内，桌心始终位于镜头中轴', () => {
+    const shot = tableShot(aspect)
+    assert.equal(shot.azimuth, 0)
+    assert.equal(shot.targetX, 0)
+    assert.equal(shot.targetZ, 0)
+    assert.ok(shot.radius * Math.tan(shot.fov * Math.PI / 360) * aspect >= 1.45)
+    assert.ok(shot.y > 1.35 && shot.y < 2.58)
   })
 }
 
