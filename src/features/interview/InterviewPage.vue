@@ -127,6 +127,7 @@ const completed = computed(() => snapshot.value?.status === 'completed')
 const failed = computed(() => snapshot.value?.status === 'failed')
 
 const configuredTopology = computed<string | undefined>(() => {
+  if (localSim.value?.topology) return localSim.value.topology
   try {
     const raw = window.localStorage.getItem('zhiwu:session-topology:v1')
     if (!raw) return undefined
@@ -211,7 +212,7 @@ const QUICK_DIRECTIVES: ReadonlyArray<{
   {
     key: 'weekly_plan',
     label: '给本周落地清单',
-    prompt: '请把建议收敛成未来 7 天内可直接执行、兼顾零散时段与周末整块时间的本周落地清单。',
+    prompt: '请按最新可用时段和总预算，把建议合并成本周清单，标明验收方式。',
   },
   {
     key: 'compare',
@@ -322,6 +323,8 @@ const activeSpeechBubble = computed<StageSpeechBubble | null>(() => {
     roleName: speaker?.name ?? '参与者',
     expertise: speaker?.expertise,
     text: turn.text,
+    headline: turn.headline || turn.text.split(/(?<=[。！？])/).find(part => /先|建议|验证|检查|保留|暂停/.test(part)),
+    emotion: turn.emotion,
     seq: turn.seq,
     round: turn.round,
     isSupplement: turn.isSupplement,
@@ -380,7 +383,9 @@ const viewpointComparisonGroups = computed(() => {
   const all = snapshot.value?.turns ?? []
   return teacherRoles.value.map((teacher) => {
     const theme = roleTheme(teacher)
-    const turns = all.filter((t) => t.roleId === teacher.id)
+    const revision = all.reduce((n,t,i) => t.isSupplement && t.stateChanges.length ? i : n, 0)
+    const turns = all.slice(revision).filter((t) => t.roleId === teacher.id)
+    const latest = turns.at(-1)
     const evidenceIds = Array.from(new Set(turns.flatMap((t) => t.decision.evidenceIds)))
     const hasSwitchOrGuard = turns.some(
       (t) => t.decision.action === 'switch_topic' || parseSpeakerGateReason(t.decision.reason).emotionEscalated,
@@ -392,6 +397,7 @@ const viewpointComparisonGroups = computed(() => {
       turns,
       evidenceIds,
       hasSwitchOrGuard,
+      latest,
     }
   })
 })
@@ -579,7 +585,7 @@ function turnReaction(turnId: string) {
 
 function toggleTurnTts(turn: Turn) {
   const speaker = roles.value.get(turn.roleId)
-  toggleSpeak(`turn:${turn.id}`, turn.text, turn.roleId, speaker?.name)
+  toggleSpeak(`turn:${turn.id}`, turn.text, turn.roleId, speaker?.name, turn.emotion)
 }
 
 function toggleRolePreviewTts(role: RoleSnapshot) {
@@ -710,13 +716,14 @@ async function sendLiveSupplement(explicitText?: string) {
   supplementError.value = false
   clearSupplementNoticeTimer()
   try {
-    await live.sendFollowup(raw, targetRole?.id)
+    const accepted = await live.sendFollowup(raw, targetRole?.id)
+    if (!accepted) return
     if (!explicitText) supplementInput.value = ''
     targetMentionRoleId.value = null
     activeTab.value = 'stream'
     supplementNotice.value = targetRole
-      ? `已定向 @${shortRoleName(targetRole.name)} 追问并收到最新回应。`
-      : '已发送追问，系统已自动安排最匹配导师完成回应。'
+      ? `已向 @${shortRoleName(targetRole.name)} 发送追问，等待回应。`
+      : '已发送补充，主持人正在重新评估发言人。'
     supplementNoticeTimer = window.setTimeout(() => {
       supplementNotice.value = ''
     }, 6000)
@@ -820,7 +827,7 @@ function syncHeaderAndStage() {
     const speaker = roles.value.get(latestTurn.value.roleId)
     if (speaker) {
       roleActions[speaker.id] = latestTurn.value.decision.action === 'ask' ? 'raising_hand' : 'speaking'
-      roleEmotions[speaker.id] = latestTurn.value.decision.evidenceIds.length
+      roleEmotions[speaker.id] = latestTurn.value.emotion?.level === 'negative' ? 'warm' : latestTurn.value.decision.evidenceIds.length
         ? 'inspired'
         : (speaker.type === 'student' ? 'curious' : 'warm')
     }
@@ -902,7 +909,7 @@ watch(
     const turn = latestTurn.value
     if (turn && ttsState.autoSpeak && prevId !== undefined) {
       const speaker = roles.value.get(turn.roleId)
-      speakRoleText(`turn:${turn.id}`, turn.text, turn.roleId, speaker?.name)
+      speakRoleText(`turn:${turn.id}`, turn.text, turn.roleId, speaker?.name, turn.emotion)
     }
     if (activeTab.value === 'stream' && !transcriptFilterRoleId.value) {
       void nextTick(() => {
@@ -1648,7 +1655,7 @@ onUnmounted(() => {
             </div>
 
             <div v-if="!filteredTranscriptTurns.length" class="iv-empty-list">
-              <p>当前筛选角色尚未发言，可点击「全部」或推进下一轮。</p>
+              <p>当前筛选角色尚未发言，可点击「全部」或查看下一条发言。</p>
             </div>
           </div>
         </template>
@@ -1675,8 +1682,13 @@ onUnmounted(() => {
         <!-- TAB 3: Multi-Mentor Viewpoint Comparison -->
         <div v-else class="iv-wb-body iv-compare-view">
           <div class="iv-compare-intro">
-            <strong>多导师立场与观点交锋对比</strong>
-            <p>同一份学生画像下，每位导师基于不同评价标准与专业边界给出差异化判断。</p>
+            <strong>导师观点对比</strong>
+            <p>只对比当前条件下的建议。历史发言可在对话流中查看。</p>
+            <button v-for="group in viewpointComparisonGroups" :key="group.role.id"
+              class="council-point" :disabled="!group.latest" @click="group.latest && jumpToTurn(group.latest.id)">
+              <strong>{{ group.shortName }}</strong>
+              {{ group.latest?.headline || group.latest?.text.split('。')[0] || '本次未提出新建议' }}
+            </button>
           </div>
 
           <div class="iv-compare-grid">
@@ -1858,7 +1870,7 @@ onUnmounted(() => {
                   </button>
                   <button type="button" class="ppc-glass-chip" @click="step">
                     <AppIcon :icon="SkipNext" />
-                    <span>下一轮</span>
+                    <span>下一条</span>
                   </button>
                   <button type="button" class="ppc-glass-chip iv-finalize-chip" @click="finalizeLocalAndGoResult">
                     <span>生成结案报告</span>
@@ -2071,7 +2083,7 @@ onUnmounted(() => {
               </button>
               <button type="button" class="ppc-glass-chip" @click="step">
                 <AppIcon :icon="SkipNext" />
-                <span>下一轮</span>
+                <span>下一条</span>
               </button>
               <button type="button" class="ppc-glass-chip iv-finalize-chip" @click="finalizeLocalAndGoResult">
                 <span>结案报告</span>

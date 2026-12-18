@@ -15,6 +15,7 @@ import type { Evidence } from '../domain/interview'
 import { liveMessage } from '../services/live'
 import { openPublicSource } from '../services/platform'
 import AppIcon from './AppIcon.vue'
+import { evidenceLabel, excerptLabel } from '../services/evidenceLabels'
 import HighlightText from './HighlightText.vue'
 import '../styles/result-rag.css'
 
@@ -79,7 +80,7 @@ const statusMeta = computed(() => {
   if (status === 'available') {
     return {
       tone: 'is-available',
-      label: '官方可溯源',
+      label: evidenceLabel(activeEvidence.value!),
       icon: ShieldCheck,
     }
   }
@@ -165,18 +166,18 @@ async function openSource(url: string) {
 
 function formatCitationText(item: Evidence): string {
   const lines: string[] = []
-  lines.push(`【RAG 引用依据】${item.label || item.id}`)
+  lines.push(`【${evidenceLabel(item)}】${item.label || item.id}`)
   if (activeContextNote.value) lines.push(`引用上下文：${activeContextNote.value}`)
   if (item.locator) lines.push(`出处定位：${item.locator}`)
   if (item.status === 'available' && item.excerpt) {
-    lines.push(`原文摘录：${item.excerpt}`)
+    lines.push(`${excerptLabel(item)}：${item.excerpt}`)
   } else if (item.status === 'restricted') {
     lines.push('核验状态：授权复核中（受限语料，遵守隐私与版权边界，仅提供编号定位）')
   } else {
     lines.push('核验状态：待核验（请结合目标高校或官方最新通知核实）')
   }
   if (item.status === 'available' && item.sourceUrl) {
-    lines.push(`权威来源：${item.sourceUrl}`)
+    lines.push(`核查入口：${item.sourceUrl}`)
   }
   return lines.join('\n')
 }
@@ -249,7 +250,7 @@ defineExpose({ open, close })
     <div v-if="activeEvidence" class="rag-dialog-inner">
       <header class="rag-dialog-head">
         <div class="rag-dialog-badges">
-          <span class="rag-dialog-kicker">RAG 证据溯源</span>
+          <span class="rag-dialog-kicker">发言依据</span>
           <span class="rag-status-pill" :class="statusMeta.tone">
             <AppIcon :icon="statusMeta.icon" />
             <span>{{ statusMeta.label }}</span>
@@ -296,13 +297,13 @@ defineExpose({ open, close })
 
       <template v-else-if="activeEvidence.status === 'available'">
         <blockquote v-if="activeEvidence.excerpt" class="rag-quote-card">
-          <span class="rag-quote-label">原文摘录</span>
+          <span class="rag-quote-label">{{ excerptLabel(activeEvidence) }}</span>
           <p class="rag-quote-body">
             <HighlightText :text="activeEvidence.excerpt" />
           </p>
         </blockquote>
         <p v-else class="rag-empty-note">
-          该条权威资料已通过来源核验，可直接前往下方原网页查阅完整条款。
+          暂无可展示的原文。请核实发布年份、适用对象与具体条款。
         </p>
 
         <div v-if="activeEvidence.exportStatus === 'restricted'" class="rag-compliance-inline">
@@ -317,7 +318,7 @@ defineExpose({ open, close })
           <strong>授权复核中 · 严守数据与版权合规边界</strong>
         </div>
         <p>
-          该条目来源于院系内部教学复盘或受限调研语料，当前公开转载与原文导出授权仍在复核中。为避免未授权传播或隐私泄露，系统仅展示资料编号与定位摘要，不直接暴露原始全文及外部链接。
+          该资料不开放全文和外链，仅显示编号与可用的定位信息。
         </p>
       </div>
 
@@ -348,7 +349,7 @@ defineExpose({ open, close })
           class="rag-action-btn is-primary"
           @click="openSource(activeEvidence.sourceUrl)"
         >
-          <span>前往权威原网页</span>
+          <span>查看来源，核实具体条款</span>
           <AppIcon :icon="ArrowUpRight" />
         </button>
       </footer>

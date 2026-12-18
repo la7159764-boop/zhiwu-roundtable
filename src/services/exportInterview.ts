@@ -5,6 +5,7 @@ import type { Evidence, InterviewExport, Recommendation, SessionResult, SessionS
 import { FEEDBACK_DIMENSIONS, type SessionFeedback } from './feedback'
 import type { OrchestratorTrace } from './live'
 import { getRoleTheme } from './roleTheme'
+import { evidenceLabel, excerptLabel } from './evidenceLabels'
 
 const folder = 'exports'
 const expirationMs = 24 * 60 * 60 * 1000
@@ -32,7 +33,7 @@ function modeLabel(mode: 'live' | 'replay' | 'local'): string {
 }
 
 function kindLabel(kind: Recommendation['kind']): string {
-  if (kind === 'fact') return '客观事实依据'
+  if (kind === 'fact') return '事实性陈述（需核实）'
   if (kind === 'model_inference') return '综合画像推演'
   return '导师专业观点'
 }
@@ -64,17 +65,22 @@ export function buildInterviewMarkdown(input: MarkdownExportInput): string {
 
   const rounds = snapshot.progress.completedRounds ?? snapshot.turns.length
 
-  lines.push(`# ${title || '智晤圆桌 · 结案报告'}`)
+  const reportTitle = title === snapshot.config.goal.slice(0,24) || title === snapshot.config.goal.slice(0,22)
+    ? result.effectiveConstraints?.goal ?? snapshot.config.goal : title
+  lines.push(`# ${reportTitle || '智晤圆桌 · 结案报告'}`)
   lines.push('')
-  lines.push(`> 导出时间：${formatIso()} ｜ 运行模式：${modeLabel(mode)} ｜ 讨论轮次：${rounds} 轮 ｜ 参与导师：${teachers.length} 位 ｜ RAG 依据：${orderedEvidence.length} 份`)
+  lines.push(`> 导出时间：${formatIso()} ｜ 运行模式：${modeLabel(mode)} ｜ 讨论轮次：${rounds} 轮 ｜ 参与导师：${teachers.length} 位 ｜ 发言依据：${orderedEvidence.length} 份`)
   lines.push('')
 
   // 1. Student Profile & Goal
   lines.push('## 一、学生画像与核心议题')
   lines.push('')
-  lines.push(`- **核心议题**：${snapshot.config.goal}`)
+  lines.push(`- **核心议题**：${result.effectiveConstraints?.goal ?? snapshot.config.goal}`)
   lines.push(`- **专业与年级**：${snapshot.config.major} · ${gradeLabel(snapshot.config.grade)}`)
   const effHours = result.effectiveConstraints?.weeklyHours ?? snapshot.config.weeklyHours
+  if (result.reportSummary?.keyActions?.length) {
+    lines.push('', '**本周行动（共用一个时间预算）**', ...result.reportSummary.keyActions.map(step => '- ' + step), '')
+  }
   const hoursOverridden = Boolean(
     result.effectiveConstraints?.hoursOverridden ||
     (result.effectiveConstraints?.weeklyHours !== undefined && result.effectiveConstraints.weeklyHours !== snapshot.config.weeklyHours),
@@ -91,7 +97,7 @@ export function buildInterviewMarkdown(input: MarkdownExportInput): string {
     .filter(Boolean)
     .map((r) => (/^(?:无|没有|不能|零|禁用)/.test(r) ? r : `无${r}`))
   const extraCons = (result.effectiveConstraints?.extraConstraints ?? []).map((c) => c.trim()).filter(Boolean)
-  const rawCons = Array.from(new Set([...excludedRes, ...extraCons, ...(snapshot.config.constraints ?? [])]))
+  const rawCons = Array.from(new Set([...excludedRes, ...extraCons, ...(result.effectiveConstraints?.extraConstraints ? [] : snapshot.config.constraints ?? [])]))
   const finalCons = hoursOverridden
     ? rawCons.filter((c) => !/(?:每周\s*(?:仅|约|只有|最多|不超过)?\s*\d+(?:\.\d+)?\s*(?:小时|h)|(?:\d+(?:\.\d+)?)\s*(?:小时|h)\s*\/\s*周)/i.test(c))
     : rawCons
@@ -113,7 +119,7 @@ export function buildInterviewMarkdown(input: MarkdownExportInput): string {
     lines.push(`- **专业边界**：${teacher.knowledgeBoundary}`)
     lines.push(`- **本场贡献**：发言 ${teacherTurns.length} 次 · 输出建议 ${teacherRecs.length} 条`)
     if (teacherRecs[0]) {
-      lines.push(`- **代表观点**：${teacherRecs[0].text}`)
+      lines.push(`- **代表观点**：${teacherRecs.at(-1)!.text}`)
     }
     lines.push('')
   }
@@ -207,22 +213,22 @@ export function buildInterviewMarkdown(input: MarkdownExportInput): string {
   lines.push('')
 
   // 6. RAG Reference Table
-  lines.push('## 六、RAG 参考文献与溯源清单')
+  lines.push('## 六、发言依据与核查入口')
   lines.push('')
   if (orderedEvidence.length) {
     orderedEvidence.forEach((item, idx) => {
       const num = idx + 1
       const isRestrictedExport = item.status === 'restricted' || item.exportStatus === 'restricted'
       const statusText = item.status === 'available'
-        ? (isRestrictedExport ? '官方可溯源（导出脱敏）' : '官方可溯源')
+        ? (isRestrictedExport ? '导出脱敏' : evidenceLabel(item))
         : item.status === 'restricted'
           ? '授权复核中（受限合规）'
           : '待核验'
       lines.push(`**[${num}] ${item.label || item.id}**（${statusText}）`)
       if (item.locator) lines.push(`- 出处定位：${item.locator}`)
       if (item.status === 'available' && !isRestrictedExport) {
-        if (item.excerpt) lines.push(`- 原文摘录：${item.excerpt}`)
-        if (item.sourceUrl) lines.push(`- 权威链接：${item.sourceUrl}`)
+        if (item.excerpt) lines.push(`- ${excerptLabel(item)}：${item.excerpt}`)
+        if (item.sourceUrl) lines.push(`- 核查入口：${item.sourceUrl}`)
       } else if (isRestrictedExport) {
         lines.push('- 合规说明：本条资料受授权边界保护，导出文件中已脱敏，不附原文与外链。')
       }

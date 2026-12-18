@@ -92,10 +92,10 @@ const TOPOLOGY_OPTIONS: ReadonlyArray<{
   title: string
   desc: string
 }> = [
-  { value: 'supervisor', title: '主持调度', desc: '按学生画像精准点将，把控主线节奏' },
+  { value: 'supervisor', title: '主持调度', desc: '按目标与约束选出主答和补充导师' },
   { value: 'selector', title: '防连麦点名', desc: '逐席评估举手相关性，避免重复表达' },
-  { value: 'parallel_fanout', title: '并行共识', desc: '多位导师同步出方案，直观对比分歧' },
-  { value: 'swarm', title: '自由交接', desc: '导师间动态接棒追问，碰撞更充分' },
+  { value: 'parallel_fanout', title: '并行共识', desc: '按同一问题独立判断，再对比取舍' },
+  { value: 'swarm', title: '自由交接', desc: '优先交给能补充不同判断的导师' },
 ]
 
 const MAJORS = ['软件工程', '计算机科学与技术', '人工智能', '数据科学', '信息管理', '自动化', '电子信息']
@@ -110,7 +110,7 @@ const majorOptions = computed(() =>
   [...new Set([...MAJORS, config.value.major])].map(value => ({ value, label: value })),
 )
 const hourOptions = computed(() =>
-  [...new Set([4, 6, 8, 10, 12, 16, config.value.weeklyHours])]
+  [...new Set([1, 2, 4, 6, 8, 10, 12, 16, config.value.weeklyHours])]
     .sort((a, b) => a - b)
     .map(value => ({ value, label: `每周 ${value} 小时`, shortLabel: `${value}h/周` })),
 )
@@ -416,7 +416,7 @@ function recomputeStudentMatches(autoSelectTop = false, showHint = false) {
           window.clearTimeout(matchHintTimer)
           const topRemote = matches[0]
           matchRefreshedHint.value = topRemote
-            ? `后端已匹配最相似画像：${topRemote.synthetic_name}（${Math.round(topRemote.match_percentage)}%）`
+            ? `服务端相似度排序：${topRemote.synthetic_name}（${Math.round(topRemote.match_percentage)}%）`
             : `已匹配最相似画像：${refreshed[0]?.persona.name ?? ''}`
           matchHintTimer = window.setTimeout(() => {
             matchRefreshedHint.value = ''
@@ -723,12 +723,15 @@ async function startMeeting() {
       const chosenModel = activeModelMeta.value
       const livePayloadConfig: InterviewConfig = {
         ...payloadConfig,
-        depth: selectedDepth.value,
-        adaptiveConvergence: true,
-        enableThinking: showThinkingSummary.value,
-        showThinkingSummary: showThinkingSummary.value,
-        ...(chosenModel?.provider ? { modelProvider: chosenModel.provider } : {}),
-        ...(chosenModel?.modelId ? { modelId: chosenModel.modelId } : {}),
+        // Older servers reject optional model controls. Only send them when a model catalog was returned.
+        ...(chosenModel ? {
+          depth: selectedDepth.value,
+          adaptiveConvergence: true,
+          enableThinking: showThinkingSummary.value,
+          showThinkingSummary: showThinkingSummary.value,
+          modelProvider: chosenModel.provider || undefined,
+          modelId: chosenModel.modelId || undefined,
+        } : {}),
       }
       const created = await createLive({
         config: livePayloadConfig,
@@ -751,6 +754,7 @@ async function startMeeting() {
       roleIds,
       undefined,
       hasOverrides ? roleOverrides : undefined,
+      selectedTopology.value,
     )
     persistSessionTopology(createdId, selectedTopology.value)
     setThinkingSummaryPref(showThinkingSummary.value)
@@ -767,6 +771,7 @@ async function startMeeting() {
         roleIds,
         undefined,
         hasOverrides ? roleOverrides : undefined,
+        selectedTopology.value,
       )
       persistSessionTopology(createdId, selectedTopology.value)
       const targetPath = `/interviews/local/${createdId}`
@@ -1096,6 +1101,7 @@ onUnmounted(() => {
       <p v-if="matchRefreshedHint" class="sp-inline-ok" role="status">{{ matchRefreshedHint }}</p>
 
       <div class="student-grid-wrap sp-student-wrap">
+        <p class="meta-text">推荐分综合专业、年级、可用时间和议题，仅用于排序，不代表准确率。</p>
         <StudentAccordion
           :personas="displayedPersonas"
           :active-id="expandedPersonaId"
@@ -1156,7 +1162,7 @@ onUnmounted(() => {
                   <AppIcon :icon="Sparkles" />
                   <span>
                     实时最相似预设：<strong>{{ topMatchedPersona.name }}</strong>
-                    （匹配 {{ personaSimilarity[topMatchedPersona.id] ?? 86 }}%）
+                    （推荐分 {{ personaSimilarity[topMatchedPersona.id] ?? 0 }}）
                   </span>
                 </div>
               </div>
@@ -1195,6 +1201,7 @@ onUnmounted(() => {
         </span>
       </div>
 
+      <p class="meta-text">按议题与专长、已有经历和时间约束排序。推荐分不代表成功率。</p>
       <TeacherPickerStrip
         :teachers="rankedTeachers"
         :selected-role-ids="selectedTeacherIds"
@@ -1428,6 +1435,7 @@ onUnmounted(() => {
 
         <div class="sp-control-group">
           <span class="sp-control-label">圆桌调度模式</span>
+          <p v-if="!liveAvailable" class="sp-step-subtitle">本地按画像规则模拟选人和接续。连接服务后可使用模型编排。</p>
           <div class="sp-topology-grid" role="radiogroup" aria-label="圆桌发言调度模式">
             <button
               v-for="item in TOPOLOGY_OPTIONS"

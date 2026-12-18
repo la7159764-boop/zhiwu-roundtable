@@ -58,9 +58,8 @@ interface StoredFeedbackMap {
   [sessionKey: string]: SessionFeedback
 }
 
-function clampRating(value: unknown, fallback = 4): number {
-  const num = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback
-  return Math.max(1, Math.min(5, num))
+function validRating(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5
 }
 
 function normalizeEntry(raw: unknown): SessionFeedback | null {
@@ -69,16 +68,18 @@ function normalizeEntry(raw: unknown): SessionFeedback | null {
   if (typeof o.sessionKey !== 'string' || !o.sessionKey.trim()) return null
   const modeVal = o.mode === 'live' || o.mode === 'replay' || o.mode === 'local' ? o.mode : 'local'
   const r = (o.ratings && typeof o.ratings === 'object' ? o.ratings : {}) as Record<string, unknown>
+  const submitted = typeof o.submittedAt === 'string' && Boolean(o.submittedAt)
+    && FEEDBACK_DIMENSIONS.every(dim => validRating(r[dim.key]))
   return {
     sessionKey: o.sessionKey,
     mode: modeVal,
     projectTitle: typeof o.projectTitle === 'string' ? o.projectTitle : '圆桌访谈',
     ratings: {
-      personaAccuracy: clampRating(r.personaAccuracy, 4),
-      matchQuality: clampRating(r.matchQuality, 4),
-      contentDepth: clampRating(r.contentDepth, 4),
-      roleDistinctness: clampRating(r.roleDistinctness, 4),
-      evidenceTrust: clampRating(r.evidenceTrust, 4),
+      personaAccuracy: submitted ? Number(r.personaAccuracy) : 0,
+      matchQuality: submitted ? Number(r.matchQuality) : 0,
+      contentDepth: submitted ? Number(r.contentDepth) : 0,
+      roleDistinctness: submitted ? Number(r.roleDistinctness) : 0,
+      evidenceTrust: submitted ? Number(r.evidenceTrust) : 0,
     },
     tags: Array.isArray(o.tags) ? o.tags.filter((t): t is string => typeof t === 'string' && t.trim().length > 0) : [],
     comment: typeof o.comment === 'string' ? o.comment : '',
@@ -88,7 +89,7 @@ function normalizeEntry(raw: unknown): SessionFeedback | null {
     digDeeperTurnIds: Array.isArray(o.digDeeperTurnIds)
       ? Array.from(new Set(o.digDeeperTurnIds.filter((id): id is string => typeof id === 'string')))
       : [],
-    submittedAt: typeof o.submittedAt === 'string' ? o.submittedAt : '',
+    submittedAt: submitted ? String(o.submittedAt) : '',
   }
 }
 
@@ -121,6 +122,12 @@ export const feedbackState = reactive<{ bySession: StoredFeedbackMap }>({
   bySession: loadStore(),
 })
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', event => {
+    if (event.key === FEEDBACK_STORAGE_KEY) feedbackState.bySession = loadStore()
+  })
+}
+
 function inferModeFromKey(sessionKey: string): 'live' | 'replay' | 'local' {
   if (sessionKey.startsWith('live:')) return 'live'
   if (sessionKey.startsWith('replay:')) return 'replay'
@@ -136,16 +143,19 @@ export function saveSessionFeedback(
     Partial<Pick<SessionFeedback, 'submittedAt' | 'helpfulTurnIds' | 'digDeeperTurnIds'>>,
 ): SessionFeedback {
   const existing = feedbackState.bySession[input.sessionKey]
+  if (!FEEDBACK_DIMENSIONS.every(dim => validRating(input.ratings[dim.key]))) {
+    throw new RangeError('请为五个维度分别选择 1 至 5 分。')
+  }
   const saved: SessionFeedback = {
     sessionKey: input.sessionKey,
     mode: input.mode,
     projectTitle: input.projectTitle.trim() || existing?.projectTitle || '圆桌访谈',
     ratings: {
-      personaAccuracy: clampRating(input.ratings.personaAccuracy),
-      matchQuality: clampRating(input.ratings.matchQuality),
-      contentDepth: clampRating(input.ratings.contentDepth),
-      roleDistinctness: clampRating(input.ratings.roleDistinctness),
-      evidenceTrust: clampRating(input.ratings.evidenceTrust),
+      personaAccuracy: input.ratings.personaAccuracy,
+      matchQuality: input.ratings.matchQuality,
+      contentDepth: input.ratings.contentDepth,
+      roleDistinctness: input.ratings.roleDistinctness,
+      evidenceTrust: input.ratings.evidenceTrust,
     },
     tags: Array.from(new Set(input.tags.map((t) => t.trim()).filter(Boolean))),
     comment: input.comment.trim().slice(0, 1000),
@@ -169,11 +179,11 @@ export function toggleTurnReaction(
     mode: meta?.mode ?? inferModeFromKey(sessionKey),
     projectTitle: meta?.projectTitle || '圆桌访谈',
     ratings: {
-      personaAccuracy: 4,
-      matchQuality: 4,
-      contentDepth: 4,
-      roleDistinctness: 4,
-      evidenceTrust: 4,
+      personaAccuracy: 0,
+      matchQuality: 0,
+      contentDepth: 0,
+      roleDistinctness: 0,
+      evidenceTrust: 0,
     },
     tags: [],
     comment: '',
@@ -221,8 +231,7 @@ export function listAllFeedback(): SessionFeedback[] {
     .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))
 }
 
-export function getFeedbackSummaryStats(): FeedbackSummaryStats {
-  const allEntries = Object.values(feedbackState.bySession)
+export function getFeedbackSummaryStats(allEntries = Object.values(feedbackState.bySession)): FeedbackSummaryStats {
   const submitted = allEntries.filter((item) => Boolean(item.submittedAt))
   const totalSubmissions = submitted.length
 
@@ -289,9 +298,10 @@ export function buildFeedbackReportJson(sessionKey?: string): string {
   const payload = {
     schemaVersion: '1.0',
     reportType: 'zhiwu-user-feedback',
+    scope: 'local-device',
     exportedAt: new Date().toISOString(),
-    summary: getFeedbackSummaryStats(),
-    entries: items,
+    summary: getFeedbackSummaryStats(items),
+    entries: items.map(item => item.submittedAt ? item : { ...item, ratings: null }),
   }
   return JSON.stringify(payload, null, 2) + '\n'
 }

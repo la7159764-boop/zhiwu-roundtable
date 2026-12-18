@@ -2694,3 +2694,49 @@
   color: var(--accent);
   font-weight: 600;
 }
+
+.council-change {
+  background: var(--accent-soft);
+  border-left: 3px solid var(--accent);
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.council-change p { margin: 3px 0; }
+.council-point {
+  display: block;
+  width: 100%;
+  padding: 10px 0;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  text-align: left;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.council-point strong { margin-right: 8px; color: var(--accent); }
+.council-point:disabled { color: var(--text-secondary); }
+@media (max-width: 480px) {
+  .iv-mobile-dock .ppc-obsidian-chips:has(.iv-finalize-chip) { gap: 4px; }
+  .iv-mobile-dock .ppc-obsidian-chips:has(.iv-finalize-chip) .ppc-glass-chip {
+    min-width: 34px;
+    height: 34px;
+    padding-inline: 6px;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .iv-wb-header { flex-wrap: wrap; }
+  .iv-wb-header .iv-wb-tabs { flex-basis: 100%; }
+}
+@media (max-width: 374px) {
+  .iv-mobile-dock .ppc-obsidian-chips:has(.iv-finalize-chip) button:has(span:not(.reicon-frame)) .reicon-frame {
+    display: none;
+  }
+}
+@media (max-width: 349px) {
+  .iv-mobile-dock .ppc-obsidian-chips:has(.iv-finalize-chip) .ppc-glass-chip {
+    padding-inline: 3px;
+  }
+}

@@ -346,7 +346,7 @@ const isBubbleSpeaking = computed(() => {
 function toggleBubbleTts() {
   const b = props.speechBubble
   if (!b) return
-  toggleSpeak(`turn:${b.turnId}`, b.text, b.roleId, b.roleName)
+  toggleSpeak(`turn:${b.turnId}`, b.text, b.roleId, b.roleName, b.emotion)
 }
 
 function setLabelElement(id: string, element: unknown) {

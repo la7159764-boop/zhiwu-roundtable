@@ -56,7 +56,8 @@ export const reportSummarySchema = z.object({
 })
 
 export const effectiveConstraintsSchema = z.object({
-  weeklyHours: z.number().positive().optional(),
+  weeklyHours: z.number().nonnegative().optional(),
+  goal: text.optional(),
   excludedResources: texts.optional(),
   extraConstraints: texts.optional(),
   hoursOverridden: z.boolean().optional(),
@@ -137,6 +138,7 @@ export const sessionSchema = z.object({
 
 export const evidenceSchema = z.object({
   id, status: evidenceStatus, exportStatus: evidenceStatus.optional(),
+  provenance: z.enum(['student', 'example', 'retrieved']).optional(),
   label: text.optional(), locator: text.optional(), excerpt: text.optional(),
   sourceUrl: z.url({ protocol: /^https$/ }).optional(),
 })

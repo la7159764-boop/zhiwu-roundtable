@@ -386,14 +386,11 @@ export function rankStudentPersonasWithScore(input: {
     return { persona: p, rawScore: s }
   })
   raw.sort((a, b) => b.rawScore - a.rawScore)
-  const maxRaw = Math.max(40, raw[0]?.rawScore ?? 40)
-  const minRaw = Math.min(0, raw[raw.length - 1]?.rawScore ?? 0)
-  const span = Math.max(24, maxRaw - minRaw)
-  return raw.map((item, idx) => {
-    const ratio = (item.rawScore - minRaw) / span
-    const similarity = Math.max(52, Math.min(98, Math.round(54 + ratio * 42 - idx * 1.5)))
-    return { persona: item.persona, similarity }
-  })
+  return raw.map(item => ({
+    persona: item.persona,
+    // Comparable across rosters. This is a signal score, not a probability.
+    similarity: Math.max(0, Math.round(item.rawScore * 100 / (Math.max(0, item.rawScore) + 48))),
+  }))
 }
 
 export function rankStudentPersonas(input: {
@@ -429,7 +426,7 @@ export function mergeBackendTeacherRecommendations(
     const normalizedPct = remote.item.score <= 1
       ? Math.round(remote.item.score * 100)
       : Math.round(remote.item.score)
-    const matchPercent = Math.max(55, Math.min(99, normalizedPct || entry.matchPercent))
+    const matchPercent = Math.max(0, Math.min(100, Number.isFinite(normalizedPct) ? normalizedPct : entry.matchPercent))
     const remoteReason = remote.item.reason?.trim()
     const matchReasons = remoteReason
       ? Array.from(new Set([remoteReason, ...entry.matchReasons])).slice(0, 3)
@@ -517,7 +514,7 @@ export function mergeLepisMatchReasons(
 
     const topRankBonus = bestRemote.rankIdx === 0 && bestOverlap >= 3 ? 6 : 0
     const mergedScore = bestRemote.match.match_percentage > 0
-      ? Math.max(52, Math.min(99, Math.round(item.similarity * 0.58 + bestRemote.match.match_percentage * 0.42 + topRankBonus)))
+      ? Math.max(0, Math.min(100, Math.round(item.similarity * 0.58 + bestRemote.match.match_percentage * 0.42 + topRankBonus)))
       : item.similarity
 
     const lepisReasons = bestRemote.match.reasons?.slice(0, 2).map((r) => `后端画像匹配：${r}`) ?? []
@@ -636,11 +633,9 @@ export function recommendTeachers(
   })
 
   scored.sort((a, b) => b.score - a.score)
-  const maxScore = Math.max(8, scored[0]?.score ?? 8)
 
   const ranked: RankedTeacher[] = scored.map((item, idx) => {
-    const ratio = item.score / maxScore
-    const matchPercent = Math.max(55, Math.min(99, Math.round(58 + ratio * 38 - idx * 2)))
+    const matchPercent = Math.round(100 * (item.score - 2) / (item.score + 10))
     return {
       ...item,
       matchPercent,

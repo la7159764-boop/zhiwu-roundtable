@@ -75,12 +75,12 @@ const gradeText = computed(() => {
 
 // Focus turn for Speaker Gate telemetry (prefer explicit activeTurn, else latest teacher turn, else latest turn)
 const gateFocusTurn = computed<Turn | undefined>(() => {
-  if (props.activeTurn) return props.activeTurn
+  if (props.activeTurn && roleMap.value.get(props.activeTurn.roleId)?.type === 'teacher') return props.activeTurn
   for (let i = allTurns.value.length - 1; i >= 0; i--) {
     const t = allTurns.value[i]
     if (roleMap.value.get(t.roleId)?.type === 'teacher') return t
   }
-  return allTurns.value.at(-1)
+  return undefined
 })
 
 const gateParsed = computed(() =>
@@ -102,9 +102,27 @@ const gateActionMeta = computed(() =>
 )
 
 // Aggregated profile signals across all turns
+const revision = computed(() => allTurns.value.filter(t => t.isSupplement && t.stateChanges.length).at(-1))
+const effectiveProfile = computed(() => {
+  if (!props.config) return undefined
+  const profile = { ...props.config }
+  if (profile.constraints?.includes('暂无可用时间')) profile.weeklyHours = 0
+  if (props.mode !== 'live') return profile
+  for (const turn of allTurns.value) {
+    if (!turn.isSupplement) continue
+    for (const change of turn.stateChanges) {
+      const value = change.after
+      if (change.field === '每周时间' && typeof value === 'number') profile.weeklyHours = value
+      if (change.field === '当前目标' && typeof value === 'string') profile.goal = value
+      if (change.field === '可用时段与限制' && Array.isArray(value)) profile.constraints = value.map(String)
+    }
+  }
+  return profile
+})
 const activeProfileSignals = computed(() => {
   const seen = new Set<string>()
-  for (const t of allTurns.value) {
+  const latestChange = allTurns.value.reduce((i,t,j) => t.isSupplement && t.stateChanges.length ? j : i, 0)
+  for (const t of allTurns.value.slice(latestChange)) {
     const parsed = parseSpeakerGateReason(t.decision.reason)
     for (const sig of parsed.profileSignals) seen.add(sig)
   }
@@ -193,6 +211,9 @@ const roundDispatchTimeline = computed(() => {
       }
     }
   }
+  for (const entry of groups.values()) {
+    entry.skipped = entry.skipped.filter(sk => !entry.speakers.some(s => s.name === sk.name))
+  }
   return [...groups.values()].sort((a, b) => a.round - b.round)
 })
 
@@ -232,7 +253,7 @@ const topologyLabelMap: Record<string, string> = {
 
 const activeTopologyLabel = computed(() => {
   const raw = props.orchestratorTrace?.topology || props.configuredTopology
-  return raw ? formatTopology(raw) : ''
+  return raw ? (props.mode === 'local' ? '规则模拟 · ' : '') + formatTopology(raw) : ''
 })
 
 function formatTopology(raw: string) {
@@ -274,16 +295,21 @@ function formatTopology(raw: string) {
     </div>
 
     <!-- 2. Student Profile Driving Signals -->
-    <div v-if="config" class="pd-card">
+    <div v-if="effectiveProfile" class="pd-card">
       <div class="pd-card-head">
         <span class="pd-card-title">
           <AppIcon :icon="UserCheck" />
           <span>学生画像驱动依据</span>
         </span>
-        <span class="pd-card-sub">{{ config.major }} · {{ gradeText }} · {{ config.weeklyHours }}h/周</span>
+        <span class="pd-card-sub">{{ effectiveProfile.major }} · {{ gradeText }} · {{ effectiveProfile.weeklyHours }}h/周</span>
       </div>
 
-      <p class="pd-goal-quote">{{ config.goal }}</p>
+      <p class="pd-goal-quote">{{ effectiveProfile.goal }}</p>
+      <div v-if="revision" class="pd-signal-block council-change">
+        <strong>本轮改动 · 原计划已撤回</strong>
+        <p v-for="c in revision.stateChanges" :key="c.field">{{ c.field }}　{{ c.before }} → {{ c.after }}</p>
+        <button class="iv-link-mini" @click="emit('selectTurn',revision.id)">查看学生原话</button>
+      </div>
 
       <div v-if="activeProfileSignals.length" class="pd-signal-block">
         <span class="pd-mini-kicker">本场已命中画像特征</span>
@@ -295,15 +321,15 @@ function formatTopology(raw: string) {
         </div>
       </div>
 
-      <div v-if="config.courses?.length" class="pd-signal-block">
+      <div v-if="effectiveProfile.courses?.length" class="pd-signal-block">
         <span class="pd-mini-kicker">已修核心课</span>
         <div class="pd-chip-wrap">
-          <span v-for="course in config.courses" :key="course" class="pd-soft-chip">{{ course }}</span>
+          <span v-for="course in effectiveProfile.courses" :key="course" class="pd-soft-chip">{{ course }}</span>
         </div>
       </div>
 
-      <ul v-if="config.constraints?.length" class="pd-constraint-list">
-        <li v-for="c in config.constraints" :key="c">{{ c }}</li>
+      <ul v-if="effectiveProfile.constraints?.length" class="pd-constraint-list">
+        <li v-for="c in effectiveProfile.constraints" :key="c">{{ c }}</li>
       </ul>
     </div>
 

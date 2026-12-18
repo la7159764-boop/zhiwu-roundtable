@@ -110,7 +110,7 @@ onUnmounted(() => {
             <span class="sp-hero-name-line">
               <strong class="sp-hero-name">{{ persona.name }}</strong>
               <span v-if="similarityMap?.[persona.id] !== undefined" class="sp-hero-sim">
-                匹配 {{ similarityMap[persona.id] }}%
+                推荐 {{ similarityMap[persona.id] }}
               </span>
             </span>
             <span class="sp-hero-sub">

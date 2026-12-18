@@ -246,7 +246,7 @@ onUnmounted(() => {
           class="ct-card-photo sp-teacher-photo is-active"
           :class="{ 'is-seated': isSelected(activeItem.role.id) }"
           :aria-pressed="isSelected(activeItem.role.id)"
-          :aria-label="`${shortName(activeItem.role.name)} · ${activeItem.role.expertise} · 匹配 ${activeItem.matchPercent}% · 入席`"
+          :aria-label="`${shortName(activeItem.role.name)} · ${activeItem.role.expertise} · 推荐分 ${activeItem.matchPercent} · 入席`"
           aria-keyshortcuts="ArrowLeft ArrowRight"
           @keydown.left.prevent="handlePrev"
           @keydown.right.prevent="handleNext"
@@ -290,7 +290,7 @@ onUnmounted(() => {
             <span class="sp-teacher-name" aria-live="polite">{{ shortName(activeItem.role.name) }}</span>
             <span class="sp-match-pill" :class="{ 'is-top': activeItem.recommended }">
               <AppIcon v-if="activeItem.recommended" :icon="Sparkles" />
-              <span>匹配 {{ activeItem.matchPercent }}%</span>
+              <span>推荐 {{ activeItem.matchPercent }}</span>
             </span>
             <span class="sp-stance-pill">{{ activeItem.stanceTag }}</span>
           </div>

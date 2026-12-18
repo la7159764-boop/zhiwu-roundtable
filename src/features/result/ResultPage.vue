@@ -37,6 +37,7 @@ import {
   shareInterview,
 } from '../../services/exportInterview'
 import { feedbackState, type SessionFeedback } from '../../services/feedback'
+import { evidenceLabel } from '../../services/evidenceLabels'
 import { resetHeaderState } from '../../services/headerState'
 import {
   activeLiveBaseUrl,
@@ -153,7 +154,7 @@ const gradeText = computed(() => {
 
 const effectiveWeeklyHours = computed(() => {
   const override = result.value?.effectiveConstraints?.weeklyHours
-  if (typeof override === 'number' && Number.isFinite(override) && override > 0) return override
+  if (typeof override === 'number' && Number.isFinite(override) && override >= 0) return override
   return snapshot.value?.config.weeklyHours ?? 8
 })
 
@@ -178,7 +179,7 @@ const displayConstraints = computed<string[]>(() => {
     const label = `排除：${excluded}`
     if (excluded && !out.includes(label)) out.push(label)
   }
-  for (const base of snapshot.value?.config.constraints ?? []) {
+  for (const base of eff?.extraConstraints ?? snapshot.value?.config.constraints ?? []) {
     if (base && !out.includes(base)) out.push(base)
   }
   return out
@@ -197,20 +198,22 @@ interface TeacherProfileView {
 const teachers = computed<TeacherProfileView[]>(() => {
   const snap = snapshot.value
   if (!snap) return []
+  const revision = snap.turns.reduce((i,t,j) => t.isSupplement && t.stateChanges.length ? j : i, 0)
+  const current = snap.turns.slice(revision)
   return snap.roles
     .filter((role) => role.type === 'teacher')
     .map((role) => {
       const theme = getRoleTheme(role.id, role.name, role.expertise)
       const recs = result.value?.recommendations.filter((item) => item.roleId === role.id) ?? []
-      const roleTurns = snap.turns.filter((turn) => turn.roleId === role.id)
+      const roleTurns = current.filter((turn) => turn.roleId === role.id)
       const cited = new Set<string>()
       for (const t of roleTurns) t.decision.evidenceIds.forEach((id) => cited.add(id))
       for (const r of recs) r.evidenceIds.forEach((id) => cited.add(id))
 
       const fallbackTurnText = roleTurns.at(-1)?.text ?? ''
-      const keyClaim = recs[0]?.text
+      const keyClaim = recs.at(-1)?.text
         || (fallbackTurnText.length > 96 ? `${fallbackTurnText.slice(0, 96)}…` : fallbackTurnText)
-        || theme.angle
+        || '本轮旁听，当前条件下没有新增建议。'
 
       return {
         role,
@@ -253,7 +256,7 @@ const stateChangeHighlights = computed(() => {
   return out
 })
 
-const verifiedEvidenceCount = computed(() =>
+const availableEvidenceCount = computed(() =>
   evidenceLibrary.value.filter((item) => item.entry.status === 'available').length,
 )
 
@@ -273,12 +276,12 @@ const envelopeSummaryText = computed(() => {
 })
 
 const envelopeNote = computed(() => ({
-  kicker: '核心共识与首步行动',
+  kicker: '首要建议与下一步',
   text: envelopeSummaryText.value,
   cta: '直达行动建议',
   badges: [
-    `${teachers.value.length} 位导师交锋`,
-    `${verifiedEvidenceCount.value} 份官方可溯源`,
+    `${teachers.value.filter(t => t.turnsCount > 0).length} 位导师发言`,
+    `${availableEvidenceCount.value} 份可查看的依据`,
     `${result.value?.recommendations.length ?? 0} 条行动建议`,
   ],
   hint: '点击蓝扣拆阅结案摘要 · 可拖拽蓝绳',
@@ -420,7 +423,7 @@ const evidenceLibrary = computed<EvidenceLibraryEntry[]>(() => {
     }
     const contextNote = citations.length
       ? `被 ${citations.map((c) => (c.rounds.length ? `${c.roleName}（第${c.rounds.join('/')}轮）` : c.roleName)).join('、')} 引用`
-      : '本场 RAG 溯源资料库'
+      : '本场发言依据'
 
     return {
       index: idx + 1,
@@ -662,7 +665,7 @@ function printReport() {
           @click="scrollToSection('evidence-library')"
         >
           <AppIcon :icon="BookOpen" />
-          <span>RAG 依据 ({{ evidenceLibrary.length }})</span>
+          <span>发言依据 ({{ evidenceLibrary.length }})</span>
         </button>
         <button
           v-if="completed && result"
@@ -683,7 +686,7 @@ function printReport() {
       :meta="['智晤圆桌', totalRoundsText, `${teachers.length || 0}位导师 · ${evidenceLibrary.length}份依据`]"
       title="结案"
       title-accent="报告"
-      :topic="snapshot?.config.goal || ''"
+      :topic="result?.effectiveConstraints?.goal || snapshot?.config.goal || ''"
       :note="envelopeNote"
       :paper="isDarkTheme ? '#162033' : '#ffffff'"
       :ink="isDarkTheme ? '#090e18' : '#0d1115'"
@@ -726,31 +729,35 @@ function printReport() {
           <div>
             <span class="report-kicker">
               <AppIcon :icon="Scale" />
-              <span>多视角交叉印证</span>
+              <span>本轮结论</span>
             </span>
-            <h2 id="perspectives-heading" class="report-section-title">多导师观点共识与分歧对比</h2>
+            <h2 id="perspectives-heading" class="report-section-title">各位导师的判断与依据</h2>
           </div>
           <span class="surface-pill">
             <AppIcon :icon="Users" />
-            <span>{{ teachers.length }} 位差异化导师</span>
+            <span>{{ teachers.length }} 位导师在席</span>
           </span>
         </div>
 
         <div class="consensus-divergence-banner surface-card">
           <div class="cd-block is-consensus">
-            <span class="cd-label">核心共识与行动收敛</span>
+            <span class="cd-label">讨论结论与行动</span>
             <p class="cd-text">
               <HighlightText
                 :text="executiveConsensus"
                 :highlights="result.highlightSpans?.length ? result.highlightSpans : result.highlights"
               />
             </p>
+            <ol v-if="result.reportSummary?.keyActions?.length" class="action-steps">
+              <li v-for="step in result.reportSummary.keyActions" :key="step">{{ step }}</li>
+            </ol>
+            <p v-for="risk in result.reportSummary?.riskAlerts" :key="risk" class="meta-text">{{ risk }}</p>
             <p v-if="snapshot.convergenceNote" class="meta-text" style="margin-top: 6px">
               {{ snapshot.convergenceNote }}
             </p>
           </div>
           <div class="cd-block is-divergence">
-            <span class="cd-label">立场碰撞与关键认知转折</span>
+            <span class="cd-label">导师分工与条件变化</span>
             <div class="cd-stance-row">
               <span
                 v-for="t in teachers"
@@ -805,7 +812,7 @@ function printReport() {
               </div>
 
               <button
-                v-if="ttsState.supported"
+                v-if="ttsState.supported && teacher.turnsCount"
                 type="button"
                 class="tts-mini-btn"
                 :class="{ 'is-speaking': ttsState.speakingKey === `perspective:${teacher.role.id}` }"
@@ -821,14 +828,15 @@ function printReport() {
               <strong>切入点：</strong>{{ teacher.theme.angle }}
             </p>
             <p class="perspective-claim">
-              <span class="perspective-claim-text">“<HighlightText :text="teacher.keyClaim" />”</span>
+              <span class="perspective-claim-text"><HighlightText :text="teacher.keyClaim" /></span>
             </p>
 
             <div class="perspective-foot">
               <span class="perspective-stats">
-                发言 {{ teacher.turnsCount }} 轮 · 建议 {{ teacher.recommendations.length }} 条 · 引证 {{ teacher.citedCount }} 份
+                发言 {{ teacher.turnsCount }} 次 · 建议 {{ teacher.recommendations.length }} 条 · 引证 {{ teacher.citedCount }} 份
               </span>
               <button
+                v-if="teacher.recommendations.length"
                 type="button"
                 class="perspective-filter-link"
                 @click="focusTeacherFilter(teacher.role.id)"
@@ -863,7 +871,7 @@ function printReport() {
           >
             <div v-if="orchestratorMetrics.agreementPct !== null" class="orch-metric-box">
               <div class="orch-metric-head">
-                <span>多导师共识度（Agreement）</span>
+                <span>发言一致度（不代表正确率）</span>
                 <strong>{{ orchestratorMetrics.agreementPct }}%</strong>
               </div>
               <div class="orch-metric-track">
@@ -1090,12 +1098,12 @@ function printReport() {
               <AppIcon :icon="BookOpen" />
               <span>出处可查 · 合规留痕</span>
             </span>
-            <h2 id="rag-library-heading" class="report-section-title">本场 RAG 证据溯源库</h2>
+            <h2 id="rag-library-heading" class="report-section-title">本场发言依据与核查入口</h2>
           </div>
           <div class="rag-summary-pills">
             <span class="rag-status-pill is-available">
               <AppIcon :icon="ShieldCheck" />
-              <span>官方可溯源 {{ verifiedEvidenceCount }} 份</span>
+              <span>可查看 {{ availableEvidenceCount }} 份</span>
             </span>
             <span v-if="restrictedEvidenceCount" class="rag-status-pill is-restricted">
               <AppIcon :icon="ShieldLock" />
@@ -1126,7 +1134,7 @@ function printReport() {
                 <span>
                   {{
                     item.entry.status === 'available'
-                      ? '官方可溯源'
+                      ? evidenceLabel(item.entry)
                       : item.entry.status === 'restricted'
                         ? '授权复核中'
                         : '检索中'
@@ -1141,7 +1149,7 @@ function printReport() {
 
             <strong class="rag-lib-title">{{ item.entry.label || '引用资料' }}</strong>
             <p v-if="item.entry.locator" class="rag-lib-locator">{{ item.entry.locator }}</p>
-            <p v-if="item.entry.excerpt" class="rag-lib-excerpt">“{{ item.entry.excerpt }}”</p>
+            <p v-if="item.entry.excerpt" class="rag-lib-excerpt">{{ item.entry.excerpt }}</p>
             <p v-else-if="item.entry.status === 'restricted'" class="rag-lib-excerpt is-compliance">
               内部教学/调研复盘语料 · 遵守版权与隐私合规边界，点击查看说明
             </p>
@@ -1186,7 +1194,7 @@ function printReport() {
           </span>
           <h2 id="export-heading" class="report-section-title">导出本场圆桌结案报告</h2>
           <p class="report-section-sub">
-            阅读版 Markdown 含学生画像、多导师分歧、行动建议、完整 RAG 参考文献与已提交的评测回执；数据档案 JSON 严守授权脱敏契约。
+            阅读版 Markdown 含学生画像、多导师分歧、行动建议、发言依据与已提交的评测回执；数据档案 JSON 严守授权脱敏契约。
           </p>
         </div>
 

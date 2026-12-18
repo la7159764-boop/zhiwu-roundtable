@@ -15,18 +15,18 @@ const reading = computed(() => ttsState.speakingKey === 'turn:' + props.bubble.t
   <div class="turn-caption" :key="bubble.turnId">
     <div class="caption-top">
       <strong>{{ bubble.roleName.split('·')[0].trim() }}</strong>
-      <span>第 {{ bubble.round ?? bubble.seq }} 轮</span>
+      <span>第 {{ bubble.round ?? bubble.seq }} 轮 · 点开全文</span>
       <button v-if="bubble.evidenceCount" type="button" class="caption-evidence"
         @click="triggerStageBubbleEvidenceClick(bubble, $event)">
         <AppIcon :icon="FileText" />{{ bubble.evidenceCount }} 份依据
       </button>
       <button v-if="ttsState.supported" type="button" :aria-label="reading ? '停止朗读' : '朗读发言'"
-        @click="toggleSpeak('turn:' + bubble.turnId, bubble.text, bubble.roleId, bubble.roleName)">
+        @click="toggleSpeak('turn:' + bubble.turnId, bubble.text, bubble.roleId, bubble.roleName, bubble.emotion)">
         <AppIcon :icon="reading ? Stop : VolumeHigh" />
       </button>
     </div>
     <button class="caption-text" type="button" aria-label="查看完整发言"
-      @click="triggerStageBubbleClick(bubble)">{{ bubble.text }}</button>
+      @click="triggerStageBubbleClick(bubble)">{{ bubble.headline || bubble.text }}</button>
   </div>
 </template>
 
@@ -78,6 +78,9 @@ const reading = computed(() => ttsState.speakingKey === 'turn:' + props.bubble.t
   -webkit-box-orient: vertical;
 }
 @media (max-height: 740px) {
+  .turn-caption .caption-text { font-size: 13px; line-height: 1.35; height: 2.7em; }
+}
+@media (max-height: 599px) {
   .turn-caption .caption-text { height: 1.5em; -webkit-line-clamp: 1; }
 }
 </style>

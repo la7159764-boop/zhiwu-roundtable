@@ -43,6 +43,7 @@ from .models.registry import (
     is_server_mode,
     resolve_local_qwen_base_url,
 )
+from . import council
 from .orchestrator_bridge import RoundtableOrchestratorBridge
 from .server_store import LepisPersonaCatalog, ServerStore
 
@@ -95,6 +96,15 @@ class OrchestratorConfigModel(BaseModel):
 
 class ResumeModel(BaseModel):
     expectedVersion: int = Field(ge=1)
+
+
+class FollowupModel(ResumeModel):
+    message: str = Field(min_length=1, max_length=1000)
+    nextRoleId: str | None = Field(default=None, max_length=120)
+
+
+class PauseAtBoundary(Exception):
+    """Leave an uncommitted draft out of the transcript and release the worker."""
 
 
 class SupplementModel(BaseModel):
@@ -247,18 +257,23 @@ def _evidence_public(item: dict[str, Any]) -> dict[str, Any]:
     ident = str(item.get("pair_id") or item.get("kb_doc_id") or _digest(json.dumps(item, ensure_ascii=False)))
     public = item.get("kb_scope") == "public_admissions" or item.get("source") == "官方招生政策"
     label = str(item.get("source") or "研招网公开招生单位答疑")
-    if public:
+    if public and item.get("status") != "restricted":
+        url = str(item.get("source_url") or "")
+        excerpt = str(item.get("mentor_response") or item.get("answer") or "").strip()
+        # A homepage or a record lacking an excerpt is a research lead only.
+        if not re.match(r"^https://[^/\s]+/[^?#\s]+", url) or not excerpt or item.get("status") == "pending":
+            return {"id": ident, "status": "pending", "exportStatus": "pending",
+                    "label": label, "locator": f"待核查资料 {ident}"}
         payload: dict[str, Any] = {
             "id": ident,
+            "provenance": "retrieved",
             "status": "available",
             "exportStatus": "available",
             "label": label,
             "locator": str(item.get("student_context") or item.get("question") or ident)[:240],
             "excerpt": str(item.get("mentor_response") or item.get("answer") or "")[:1600],
         }
-        url = str(item.get("source_url") or "")
-        if url.startswith("https://"):
-            payload["sourceUrl"] = url
+        payload["sourceUrl"] = url
         return payload
     return {
         "id": ident,
@@ -298,6 +313,10 @@ class RoundtableAdapter:
                     "title": role["expertise"], "text": turn["text"], "weight": 0.5,
                 })
         session.last_turn = [entry for entry in session.log if entry.get("role") == "teacher"][-1:]
+        session.current_profile = council.active_config(record.config, record.turns, record.roles[0]["id"])
+        for entry in session.log:
+            if entry["role"] == "teacher":
+                entry["_vec"] = self.engine.embedder.encode([entry["text"]])[0]
         return session
 
     def accept_student(self, session: Any, message: str) -> None:
@@ -359,7 +378,7 @@ class RoundtableAdapter:
         session.log.append({"role": "teacher", **reply})
         session.last_turn = [reply]
         self.engine._update_board(session, message, [reply])
-        return reply, selected
+        return reply, [] if reply.get("rule_fallback") else selected
 
     def prepare_parallel_context(
         self,
@@ -428,7 +447,7 @@ class RoundtableAdapter:
             sub_round=sub_round,
             peer=peer,
         )
-        return reply, selected
+        return reply, [] if reply.get("rule_fallback") else selected
 
     def commit_parallel_replies(
         self,
@@ -477,6 +496,9 @@ class InterviewRecord:
     current_round: int = 0
     completed_rounds: int = 0
     pending_supplements: list[str] = field(default_factory=list)
+    paused: bool = False
+    parked: bool = False
+    continuing: bool = False
     engine_session: Any = field(default=None, repr=False)
     _lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False)
 
@@ -490,6 +512,7 @@ class InterviewRecord:
             "id": self.id,
             "mode": "live",
             "status": self.status,
+            "paused": self.paused,
             "version": self.version,
             "stage": self.stage,
             "config": {key: value for key, value in self.config.items() if value is not None},
@@ -508,6 +531,7 @@ class InterviewRecord:
             "evidence": list(self.evidence.values()),
             "result": self.result,
             "lastStudent": self.last_student,
+            "continuing": self.continuing,
             "currentRound": self.current_round,
             "completedRounds": self.completed_rounds,
         }
@@ -565,6 +589,9 @@ class InterviewRecord:
             current_round=restored_current,
             completed_rounds=restored_completed,
             pending_supplements=restored_pending,
+            continuing=bool(data.get("continuing")),
+            paused=bool(snap.get("paused")),
+            parked=bool(snap.get("paused")),
         )
 
 
@@ -644,7 +671,7 @@ class InterviewService:
                 self.idempotency = self.server_store.load_all_idempotency()
                 for item in self.server_store.load_all_sessions():
                     record = InterviewRecord.restore(item)
-                    if record.status in {"queued", "running"}:
+                    if record.status in {"queued", "running"} and not record.paused:
                         record.status = "failed"
                         record.failure = {
                             "code": "service_restarted",
@@ -676,7 +703,7 @@ class InterviewService:
             self.idempotency = data.get("idempotency", {})
             for item in data.get("sessions", []):
                 record = InterviewRecord.restore(item)
-                if record.status in {"queued", "running"}:
+                if record.status in {"queued", "running"} and not record.paused:
                     record.status = "failed"
                     record.failure = {
                         "code": "service_restarted",
@@ -1055,10 +1082,56 @@ class InterviewService:
                 "pendingSupplements": len(record.pending_supplements),
             }
 
+    def change_discussion(self, record: InterviewRecord, version: int, followup: FollowupModel | None = None):
+        """Atomic command against a confirmed version, safe across simultaneous tabs."""
+        with record._lock:
+            if version != record.version:
+                raise HTTPException(409, "访谈已更新，请查看新发言后再操作。")
+            if record.status == "failed" or record.stage == "finalize":
+                raise HTTPException(409, "当前状态暂不能修改讨论。")
+            if followup is None:
+                if record.status != "running" or record.paused:
+                    raise HTTPException(409, "只能暂停正在进行的讨论。")
+                record.paused = True
+            else:
+                text = followup.message.strip()
+                if not text:
+                    raise HTTPException(422, "追问不能为空。")
+                if followup.nextRoleId:
+                    target = next((t for t in record.roles if t["type"] == "teacher"
+                                   and t["id"] == followup.nextRoleId), None)
+                    if target is None:
+                        raise HTTPException(422, "指定导师不在本场圆桌中。")
+                    text = "@" + target["name"].split("·")[0].strip() + " " + text
+                if record.status == "completed":
+                    record.result = None
+                    record.stage = "turn"
+                    record.end_reason = None
+                    record.continuing = True
+                    record.parked = True
+                record.pending_supplements.append(text)
+                record.paused = False
+            record.version += 1
+            self._wake_if_parked(record)
+            self._save_record_locked(record)
+            return record.snapshot()
+
+    def _wake_if_parked(self, record: InterviewRecord):
+        if record.parked and not record.paused:
+            record.parked = False
+            record.status = "queued"
+            self.executor.submit(self._run, record.id)
+
     def resume(self, record: InterviewRecord, expected_version: int) -> InterviewRecord:
         with record._lock:
             if record.version != expected_version:
                 raise HTTPException(409, "访谈版本已变化，请重新读取。")
+            if record.paused:
+                record.paused = False
+                record.version += 1
+                self._wake_if_parked(record)
+                self._save_record_locked(record)
+                return record
             if record.status != "failed" or not record.failure or not record.failure["retryable"]:
                 raise HTTPException(409, "当前访谈不需要恢复。")
             record.status = "queued"
@@ -1093,6 +1166,13 @@ class InterviewService:
 
         return max(candidates, key=score)
 
+    @staticmethod
+    def _prune_unreferenced(record: InterviewRecord, decision: dict) -> None:
+        committed = {eid for t in record.turns for eid in t["decision"]["evidenceIds"]}
+        for eid in decision["evidenceIds"]:
+            if eid not in committed:
+                record.evidence.pop(eid, None)
+
     def _append_turn(
         self,
         record: InterviewRecord,
@@ -1107,7 +1187,33 @@ class InterviewService:
     ) -> None:
         seq = len(record.turns) + 1
         turn_id = f"turn-{seq}"
+        if record.paused and not is_supplement:
+            self._prune_unreferenced(record, decision)
+            raise PauseAtBoundary
         session = self._session(record)
+        student_id = record.roles[0]["id"]
+        active = council.active_config(record.config, record.turns, student_id)
+        if is_supplement and role["id"] == student_id:
+            updated = council.update(active, text)
+            state_changes = list(state_changes or [])
+            for field, label in (("weeklyHours", "每周时间"), ("constraints", "可用时段与限制"), ("goal", "当前目标")):
+                if active.get(field) != updated.get(field):
+                    state_changes.append({"roleId": student_id, "field": label, "before": active.get(field),
+                                          "after": updated.get(field), "basisTurnId": turn_id, "evidenceIds": []})
+            active = updated
+        if role["id"] != student_id:
+            revised = council.shared_budget(active, record.turns, student_id, role["id"], text)
+            if revised:
+                self._prune_unreferenced(record, decision)
+                decision = {**decision, "evidenceIds": [],
+                            "reason": decision["reason"] + "；合计超过可用时间，已改用规则建议"}
+                for entry in reversed(getattr(session, "log", [])):
+                    if entry.get("persona_id") == role["id"] and entry.get("text") == text:
+                        entry.update(text=revised, rule_fallback=True)
+                        break
+                text = revised
+        if hasattr(session, "current_profile"):
+            session.current_profile = active
         open_questions = list(dict.fromkeys(session.board.get("open", [])))[:3]
         max_rounds = int(record.config["maxTurns"])
         if round_num is not None and round_num >= 1:
@@ -1140,6 +1246,13 @@ class InterviewService:
             "stateChanges": state_changes or [],
         }
         record.turns.append(turn)
+        if role["id"] != student_id:
+            turn["headline"] = re.split(r"(?<=[。！？])", text, maxsplit=1)[0][:90]
+            distressed = bool(re.search("失眠|焦虑|崩溃|压力大", record.last_student))
+            turn["emotion"] = {"level": "negative" if distressed else "neutral"}
+            turn["replyToTurnId"] = next((t["id"] for t in reversed(record.turns[:-1])
+                                           if t["roleId"] == student_id), None)
+            turn["replyToRoleId"] = student_id
         record.progress = progress
         record.version += 1
         self._save_record_locked(record)
@@ -1149,7 +1262,7 @@ class InterviewService:
                 self.server_store.sync_session_to_user_twin(
                     record.user_id,
                     record.id,
-                    config=record.config,
+                    config=active,
                     memories=list(getattr(session, "memories", []) or []),
                     open_questions=open_questions,
                     student_utterance=text,
@@ -1200,7 +1313,9 @@ class InterviewService:
                 use_orchestrator = self._should_use_orchestrator(record)
 
             end_reason = "turn_limit"
-            if use_orchestrator:
+            if record.continuing:
+                self._answer_extension(record)
+            elif use_orchestrator:
                 run_res = self.orchestrator_bridge.run_session(
                     record=record,
                     adapter=self.adapter,
@@ -1220,13 +1335,29 @@ class InterviewService:
             else:
                 self._run_legacy_poker_rounds(record)
             with record._lock:
+                if record.paused:
+                    raise PauseAtBoundary
+                if record.pending_supplements:
+                    record.continuing = True
+                    record.parked = True
+                    self._wake_if_parked(record)
+                    return
+                record.continuing = False
                 record.stage = "finalize"
                 record.version += 1
                 self._save_record_locked(record)
                 self._finalize(record, end_reason=end_reason)
+        except PauseAtBoundary:
+            with record._lock:
+                # The engine can have a speculative reply. Reconstruct it only from committed turns.
+                self._release_engine(record)
+                record.parked = True
+                self._wake_if_parked(record)
+                self._save_record_locked(record)
         except Exception:
             logger.exception("前端实时圆桌生成失败：%s", session_id)
             with record._lock:
+                record.paused = False
                 record.status = "failed"
                 record.failure = {
                     "code": "generation_failed",
@@ -1236,6 +1367,49 @@ class InterviewService:
                 }
                 record.version += 1
                 self._save_record_locked(record)
+
+    def _answer_extension(self, record: InterviewRecord) -> None:
+        """An explicit follow-up after completion reuses the last round and its validated history."""
+        student, *teachers = record.roles
+        with record._lock:
+            session = self._session(record)
+            if record.pending_supplements:
+                record.last_student = "\n".join(record.pending_supplements)
+                record.pending_supplements.clear()
+                self.adapter.accept_student(session, record.last_student)
+                self._append_turn(record, student, record.last_student,
+                                  {"action": "supplement", "reason": "结案后补充，重新判断发言资格", "evidenceIds": []},
+                                  "结案后追问", is_supplement=True)
+            question = record.last_student
+            turns = list(record.turns)
+        last = next(t for t in reversed(turns) if t["roleId"] == student["id"])
+        responded = {t["roleId"] for t in turns if t["seq"] > last["seq"]}
+        gate = RoundtableOrchestratorBridge._evaluate_speaker_gate(
+            teachers=teachers, turns=turns, student_id=student["id"], message=question,
+            adapter=self.adapter, round_num=record.current_round, is_supplement=True,
+            last_teacher_id=next((t["roleId"] for t in reversed(turns) if t["roleId"] != student["id"]), ""))
+        with record._lock:
+            if record.orchestrator_trace is not None:
+                record.orchestrator_trace.setdefault("speakerGateLog", []).append(gate)
+        for idx, role_id in enumerate(gate["speakers"]):
+            if role_id in responded:
+                continue
+            role = next(t for t in teachers if t["id"] == role_id)
+            reply, used = self.adapter.speak(session, role_id, question, speaker_idx=idx)
+            with record._lock:
+                ids = []
+                for source in used:
+                    e = _evidence_public(source)
+                    record.evidence[e["id"]] = e
+                    ids.append(e["id"])
+                why = next(d["reason"] for d in gate["decisions"] if d["roleId"] == role_id)
+                if reply.get("rule_fallback"):
+                    why += "；生成未通过复核，已改用规则建议"
+                self._append_turn(record, role, reply["text"],
+                                  {"action": "supplement", "reason": "发言评估通过：" + why, "evidenceIds": ids},
+                                  role["expertise"])
+                if record.pending_supplements:
+                    break
 
     def _run_legacy_poker_rounds(self, record: InterviewRecord) -> None:
         """Legacy execution path implementing exact Poker-Round & Mid-Round Supplement semantics."""
@@ -1286,7 +1460,7 @@ class InterviewService:
                     for t in record.turns
                 )
                 record.current_round = cur_round
-                config_copy = copy.deepcopy(record.config)
+                config_copy = council.active_config(record.config, record.turns, student_role["id"])
                 session = self._session(record)
                 prev_teachers = [
                     t
@@ -1413,7 +1587,7 @@ class InterviewService:
                             "action": "switch_topic" if (gate.get("emotionEscalated") and tid == "T10_wellbeing") else "supplement",
                             "reason": (
                                 f"发言评估通过：{gate_why}；主智能体按顺时针座次调度{role['name']}；"
-                                "Supervisor 已校验角色边界与发言归属。"
+                                + ("生成未通过复核，已改用规则建议。" if reply.get("rule_fallback") else "按该导师的专业边界作答。")
                             ),
                             "evidenceIds": evidence_ids,
                         }
@@ -1443,13 +1617,16 @@ class InterviewService:
     def _finalize(self, record: InterviewRecord, *, end_reason: str = "turn_limit") -> None:
         student_id = record.roles[0]["id"]
         recommendations = []
-        for index, turn in enumerate(turn for turn in record.turns if turn["roleId"] != student_id):
+        active = council.active_config(record.config, record.turns, student_id)
+        revision = max((t["seq"] for t in record.turns if t["isSupplement"] and t["stateChanges"]), default=0)
+        for index, turn in enumerate(t for t in record.turns if t["roleId"] != student_id and t["seq"] > revision):
             recommendations.append({
                 "id": f"{record.id}-rec-{index + 1}",
                 "roleId": turn["roleId"], "turnId": turn["id"], "text": turn["text"],
                 "conditions": [
-                    f"当前目标：{record.config['goal']}",
-                    f"每周可投入 {record.config['weeklyHours']:g} 小时",
+                    f"当前目标：{active['goal']}",
+                    f"每周可投入 {active['weeklyHours']:g} 小时",
+                    *active.get("constraints", []),
                 ],
                 "kind": "role_opinion",
                 "evidenceIds": turn["decision"]["evidenceIds"],
@@ -1457,6 +1634,9 @@ class InterviewService:
             })
         record.result = {
             "sessionId": record.id,
+            "effectiveConstraints": {"weeklyHours": active["weeklyHours"], "goal": active["goal"],
+                                     "hoursOverridden": active["weeklyHours"] != record.config["weeklyHours"],
+                                     "extraConstraints": active.get("constraints", [])},
             "recommendations": recommendations,
             "openQuestions": list(record.progress["openQuestions"]),
             "evidenceIndex": copy.deepcopy(list(record.evidence.values())),
@@ -1474,18 +1654,20 @@ class InterviewService:
                 self.server_store.sync_session_to_user_twin(
                     record.user_id,
                     record.id,
-                    config=record.config,
+                    config=active,
                     memories=list(getattr(session, "memories", []) or []) if session is not None else [],
                     open_questions=list(record.progress["openQuestions"]),
                     recommendations=recommendations,
                     kind="turn",
-                    summary=f"完成圆桌访谈（{len(recommendations)} 条导师建议）：{record.config['goal'][:80]}",
+                    summary=f"完成圆桌访谈（{len(recommendations)} 条导师建议）：{active['goal'][:80]}",
                     increment_turn=False,
                 )
             except Exception:
                 logger.exception("同步圆桌最终结果到服务端 StudentTwin 失败：%s", record.id)
 
-        # Release live numpy vectors / session memory once finalized so multi-user RAM stays bounded.
+        self._release_engine(record)
+
+    def _release_engine(self, record: InterviewRecord) -> None:
         finished_session = record.engine_session
         record.engine_session = None
         if finished_session is not None:
@@ -1848,6 +2030,20 @@ def create_app(
             record = service.owned(session_id, owner_id)
         payload = service.add_supplement(record, body.text)
         return JSONResponse(payload, status_code=202)
+
+    @app.post("/api/v1/sessions/{session_id}/pause")
+    def pause_session(session_id: str, body: ResumeModel, authorization: str = Header(default="", alias="Authorization")):
+        owner = service.access_id(authorization)
+        with service.lock:
+            record = service.owned(session_id, owner)
+        return service.change_discussion(record, body.expectedVersion)
+
+    @app.post("/api/v1/sessions/{session_id}/followup", status_code=202)
+    def followup_session(session_id: str, body: FollowupModel, authorization: str = Header(default="", alias="Authorization")):
+        owner = service.access_id(authorization)
+        with service.lock:
+            record = service.owned(session_id, owner)
+        return service.change_discussion(record, body.expectedVersion, body)
 
     @app.post("/api/v1/sessions/{session_id}/resume", status_code=202)
     def resume_session(session_id: str, body: ResumeModel, authorization: str = Header(default="", alias="Authorization")):

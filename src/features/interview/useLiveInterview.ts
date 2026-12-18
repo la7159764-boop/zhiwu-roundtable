@@ -50,6 +50,16 @@ export function useLiveInterview(id: Ref<string | undefined>) {
   let failures = 0
   let timer: number | undefined
   let lastOrchestratorKey = ''
+  const updates = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('zhiwu:session-version:v1') : null
+  if (updates) {
+    // Only the invalidation notice crosses tabs. Each tab must authenticate its own fetch.
+    updates.onmessage = ({ data }) => {
+      if (data?.id === id.value && data.version > (snapshot.value?.version ?? 0) && !isActionBusy()) refresh()
+    }
+  }
+  watch(() => snapshot.value?.version, version => {
+    if (version && id.value) updates?.postMessage({ id: id.value, version })
+  })
 
   function clearTimer() {
     window.clearTimeout(timer)
@@ -102,7 +112,6 @@ export function useLiveInterview(id: Ref<string | undefined>) {
   async function poll() {
     const sessionId = id.value
     if (!sessionId || !canRead() || reading || isActionBusy()) return
-    if (snapshot.value?.paused && snapshot.value?.status === 'running') return
     const ticket = generation
     reading = true
     loading.value = !snapshot.value
@@ -114,8 +123,9 @@ export function useLiveInterview(id: Ref<string | undefined>) {
       if (disposed || ticket !== generation) return
       const data = await getLiveSnapshot(sessionId)
       if (disposed || ticket !== generation) return
-      rememberLiveSnapshot(data)
-      registerLiveProject(data)
+      const previous = snapshot.value?.version
+      const accepted = rememberLiveSnapshot(data)
+      if (previous !== accepted.version) registerLiveProject(accepted)
       failures = 0
       warning.value = ''
       void syncEvidenceForSnapshot(sessionId)
@@ -133,13 +143,12 @@ export function useLiveInterview(id: Ref<string | undefined>) {
       loading.value = false
       if (canRead() && !isActionBusy()) {
         if (ticket !== generation) {
-          if (!snapshot.value?.paused) void poll()
+          void poll()
         } else if (
           recover &&
-          !snapshot.value?.paused &&
           (failures || !snapshot.value || ['queued', 'running'].includes(snapshot.value.status))
         ) {
-          timer = window.setTimeout(poll, Math.min(2000 * 2 ** failures, 15000))
+          timer = window.setTimeout(poll, snapshot.value?.paused ? 5000 : Math.min(2000 * 2 ** failures, 15000))
         }
       }
     }
@@ -148,7 +157,6 @@ export function useLiveInterview(id: Ref<string | undefined>) {
   function refresh() {
     generation++
     clearTimer()
-    if (snapshot.value?.paused && snapshot.value?.status === 'running') return
     void poll()
   }
 
@@ -165,12 +173,13 @@ export function useLiveInterview(id: Ref<string | undefined>) {
       registerLiveProject(next)
       warning.value = ''
       failures = 0
-      return true
+      return Boolean(next.paused)
     } catch (error) {
       if (!disposed && ticket === generation) warning.value = liveMessage(error)
       return false
     } finally {
       pausing.value = false
+      if (canRead() && !timer) timer = window.setTimeout(poll, 3000)
     }
   }
 
@@ -254,6 +263,7 @@ export function useLiveInterview(id: Ref<string | undefined>) {
 
   onUnmounted(() => {
     disposed = true
+    updates?.close()
     clearTimer()
   })
 

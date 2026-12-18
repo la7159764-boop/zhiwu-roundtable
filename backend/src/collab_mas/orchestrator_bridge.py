@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import council
 from .models.openai_compat import OpenAICompatProvider
 from .models.registry import is_server_mode
 
@@ -550,7 +551,14 @@ class RoundtableOrchestratorBridge:
                 rid = role["id"]
                 persona = personas_by_id.get(rid)
                 kws = getattr(persona, "keywords", []) if persona is not None else []
-                kw_matches[rid] = [kw for kw in kws if kw.lower() in msg_lower]
+                hits = [kw for kw in kws if kw.lower() in msg_lower]
+                if rid == "T05_research" and re.search("基线|复现|对照实验|消融|实验误差|随机种子|数据集", message):
+                    hits.append("实验验证")
+                if rid == "T09_career" and re.search("简历|投递|校招|求职", message):
+                    hits.append("岗位材料")
+                if rid == "T05_research" and hits == ["项目"] and re.search("简历|投递|校招|求职", message):
+                    hits = []
+                kw_matches[rid] = hits
 
             sem_scores: dict[str, float] = {}
             embedder_ok = False
@@ -581,7 +589,7 @@ class RoundtableOrchestratorBridge:
                     if hits:
                         should = True
                         reason = f"命中学生关注点（{'、'.join(hits[:3])}），需要发言"
-                    elif embedder_ok and sem >= max_sem - 0.03:
+                    elif embedder_ok and sem_spread >= .025 and sem >= max_sem - 0.03:
                         should = True
                         reason = f"语义高度相关（{sem:.2f}），补充互补视角"
                     else:
@@ -594,6 +602,12 @@ class RoundtableOrchestratorBridge:
                     else:
                         should = False
                         reason = f"语义相关度较低（{sem:.2f}），暂不发言"
+                elif re.search(r"值班|时间不够|重新排|重排|缩减到|现在只剩|时间改为|周末没空", message):
+                    # A timing-only revision belongs to the last plan owner. Without
+                    # one, ask just the top eligible seat to clarify the objective.
+                    owner = last_teacher_id if last_teacher_id in teacher_by_id else ranked[0]["id"]
+                    should = rid == owner
+                    reason = "负责调整时间计划" if should else "本轮仅变更排期，暂不增加任务"
                 else:
                     should = True
                     reason = "综合议题相关度评估需要补充该方向视角"
@@ -605,6 +619,21 @@ class RoundtableOrchestratorBridge:
                     "reason": reason,
                 }
 
+        latest = message.split("【学生本轮补充】")[-1].split("\n")[-1]
+        if is_supplement and re.search(r"值班|时间不够|重新排|重排|缩减到|现在只剩|时间改为|周末没空", latest):
+            has_new_topic = re.search("复现|基线|对照实验|简历|投递|校招|求职", latest) or any(
+                                word in latest for p in personas_by_id.values()
+                                for word in getattr(p, "keywords", []) if len(word) > 1)
+            if not has_new_topic:
+                owner = last_teacher_id if last_teacher_id in teacher_by_id else ranked[0]["id"]
+                for rid, decision in decisions_map.items():
+                    decision["shouldSpeak"] = rid == owner
+                    decision["reason"] = "按最新条件重排原方案" if rid == owner else "本轮只重排时间，不追加任务"
+        requested = next((r for r in teachers if "@" + r["name"].split("·")[0].strip() in latest), None)
+        if requested:
+            for rid, decision in decisions_map.items():
+                decision["shouldSpeak"] = rid == requested["id"]
+                decision["reason"] = "学生定向点名" if decision["shouldSpeak"] else "本次点名其他导师"
         # 3. Mandatory Guardrails: Distress Promotion & Zero-Speaker Protection.
         if distress and "T10_wellbeing" in decisions_map:
             decisions_map["T10_wellbeing"]["shouldSpeak"] = True
@@ -1037,7 +1066,7 @@ class RoundtableOrchestratorBridge:
                 seq = len(record.turns) + 1
                 previous_summary = _summarize_prev_round(list(record.turns), next_r)
                 session = get_session_cb(record)
-                config_copy = copy.deepcopy(record.config)
+                config_copy = council.active_config(record.config, record.turns, student_role["id"])
 
             if injected_followup and injected_followup.strip():
                 text = injected_followup.strip()
@@ -1118,7 +1147,7 @@ class RoundtableOrchestratorBridge:
                     evidence_ids.append(public["id"])
                 decision = {
                     "action": action if action in {"open", "ask", "supplement", "switch_topic"} else "supplement",
-                    "reason": reason_prefix,
+                    "reason": reason_prefix + ("；生成未通过复核，已改用规则建议" if reply.get("rule_fallback") else ""),
                     "evidenceIds": evidence_ids,
                 }
                 append_turn_cb(
@@ -1577,7 +1606,8 @@ class RoundtableOrchestratorBridge:
                             "reason": _format_gate_reason(
                                 role["id"],
                                 f"Pregel 并行扇出（Send Simultaneous-Talk）按顺时针座次独立生成{role['name']}观点，"
-                                f"经共识汇聚屏障校验{agree_tag}。",
+                                f"经共识汇聚屏障校验{agree_tag}。"
+                                + ("生成未通过复核，已改用规则建议" if item["reply"].get("rule_fallback") else ""),
                             ),
                             "evidenceIds": evidence_ids,
                         }

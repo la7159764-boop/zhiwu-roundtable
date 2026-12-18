@@ -674,8 +674,8 @@ export async function followupLive(
   } catch (error) {
     if (error instanceof LiveError && error.status === 409) {
       const latest = await getLiveSnapshot(id)
-      const retryResp = await authorized(path, 'POST', buildBody(latest.version), 35000)
-      return rememberLiveSnapshot(readSnapshot(retryResp, 'live', id))
+      rememberLiveSnapshot(latest)
+      throw new LiveError('另一窗口或导师刚更新了本场讨论，已保留输入，请核对后再发送。', 409)
     }
     throw error
   }

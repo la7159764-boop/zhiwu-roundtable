@@ -25,6 +25,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
 sys.path.insert(0, str(REPO / "src"))
+from collab_mas import council  # noqa: E402
 
 os.environ.setdefault("USE_TF", "0")
 os.environ.setdefault("TRANSFORMERS_NO_TF", "1")
@@ -214,6 +215,7 @@ class Supervisor:
         r"学硕|专硕|跨考|跨专业|二战|奖学金|课题组|实验室)", re.I)
 
     def __init__(self, embedder: "Embedder | None" = None, domain_vecs: np.ndarray | None = None):
+        self.semantic = bool(getattr(embedder, "ok", False))
         self.domain_vecs = domain_vecs
         self.chat_vecs = embedder.encode(self.CHITCHAT) if embedder is not None and domain_vecs is not None else None
 
@@ -278,18 +280,19 @@ class Supervisor:
                 f"学生刚才说：「{q3}」。\n"
                 f"你的专属切入点：{angle}。\n"
                 f"禁止范围：{avoid}。\n"
-                f"请以{p.name}身份直接用“你”对学生说一段具体建议（50到95字），最后提1个能立刻执行的小动作或关键问题："
+                f"请以{p.name}身份直接回答。先下判断，再说明哪个已知条件改变了取舍，给出可执行动作和检查结果的办法。"
+                "缺关键材料时指出核查入口，条件不明时不得编造。"
             )
         peer_pt = _first_sentence(peer["text"], 36)
         return (
             f"学生刚才说：「{q3}」。\n"
             f"上一轮{peer['name']}（{peer['title']}）主要讲了：「{peer_pt}」。\n"
             f"现在请你站在「{p.title}」的专属立场（{angle}），指出一个他没覆盖到的现实约束、风险或替代方案。"
-            f"严禁复述{peer['name']}的话，{avoid}。用“你”直接对学生说（50到90字）："
+            f"严禁复述{peer['name']}的话，{avoid}。说明这项补充如何改变原方案，以及学生该怎样检查结果。"
         )
 
-    @staticmethod
     def audit_teacher(
+        self,
         p: Persona,
         text: str,
         vec: np.ndarray,
@@ -303,7 +306,7 @@ class Supervisor:
         text, flip_removed = strip_role_flip(text)
         text, fact_flags, fact_score = factscore_verify(text, context, student_grades, drop=True)
         focus = cos(vec, active_vec) if text else 0.0
-        max_sim = max((cos(vec, r["_vec"]) for r in prior_replies), default=0.0) if text else 0.0
+        max_sim = max((cos(vec, r["_vec"]) for r in prior_replies if "_vec" in r), default=0.0) if text else 0.0
         max_jac = max((bigram_jaccard(text, r["text"]) for r in prior_replies), default=0.0) if text else 0.0
         hit_cliche = [c for c in CLICHES if c in text]
 
@@ -314,7 +317,9 @@ class Supervisor:
             issues.append("事实未证实")
         if len(text) < 22:
             issues.append("内容过短")
-        if focus < OFFTOPIC_THRESHOLD:
+        # E5 cosine thresholds are not valid for the offline character-bigram encoder.
+        if focus < OFFTOPIC_THRESHOLD and (self.semantic or (
+                focus < .025 and not any(word in text for word in p.keywords) and not self._SPECIFIC.search(text))):
             issues.append(f"偏离学生问题({focus:.2f})")
         if prior_replies and (max_sim > 0.935 or max_jac > 0.25):
             issues.append(f"与同桌趋同(sim={max_sim:.2f},重合={max_jac:.2f})")
@@ -391,6 +396,7 @@ class Session:
     spoke_at: dict = field(default_factory=dict)               # persona_id -> 最近发言轮次
     metrics: list[dict] = field(default_factory=list)
     last_on_task: str = ""
+    current_profile: dict = field(default_factory=dict)
 
 
 # --------------------------------------------------------------------------- 角色防错位（CAMEL）与原子事实核查（FActScore / Self-RAG）
@@ -992,7 +998,8 @@ class RoundtableEngine:
             "1. 直接用“你”称呼学生开门见山给观点，禁止说“您好/感谢分享/结合兴趣和未来规划”等客套话。\n"
             "2. 严禁以学生身份自述年级、专业或困惑，严禁向其他老师问好。\n"
             "3. 不得编造具体大学名称、分数线、百分比或错误年级。\n"
-            "4. 只写一段自然中文口语，50到95字，不要列序号和标题。"
+            "4. 先说结论，讲清取舍、具体动作和验收条件，建议 90 至 180 字。表达简洁，不要凑字数。"
+            "5. 个人建议与外部事实分开。没有可用原文时，不得断言政策、期限和比例。"
         )
 
     MEMORY_FIELDS = ("升学目标", "专业与年级", "成绩与排名", "可用时间", "困难与顾虑", "偏好与限制")
@@ -1025,11 +1032,41 @@ class RoundtableEngine:
         dossier = [f"{m['key']}={m['value']}" for m in s.memories[-6:]]
         if not dossier:
             dossier = [to_third_person(s.anchor)]
-        parts = [f"学生背景：{'；'.join(dossier)}"]
+        profile = s.current_profile
+        parts = [f"学生背景：{'；'.join(dossier)}", council.instruction(profile)]
+        if prior:
+            parts.append("其他导师已说过：" + "；".join(r['text'][:65] for r in prior[-2:]) +
+                         "。只提出新的检查、反例或替代做法，不再另排时间。")
         if evidence:
             parts.append("专长参考：" + evidence[0]["answer"])
         parts.append(self.supervisor.dispatch_task(p, message, sub_round, peer=peer))
+        if p.id in council.CARDS:
+            task, check = council.CARDS[p.id]
+            parts.append(f"你的检查问题是「{check}」。可以参考「{task}」，结合实际背景回答。"
+                         "直接对学生说三句话，不重复题干、姓名或标题，不要写分析过程。")
         system, user = self._system_prompt(p, others), "\n".join(parts)
+        # Small local checkpoints often copy the long supervisory rubric verbatim.
+        # Give them a single, concrete question with the same facts and boundaries.
+        model = getattr(self._llm, "_mod", None)
+        width = getattr(getattr(model, "config", None), "hidden_size", None)
+        compact = isinstance(width, int) and 0 < width <= 1024 and p.id in council.CARDS
+        if compact:
+            task, check = council.CARDS[p.id]
+            system = (f"你是{p.title}。{p.boundary}。像面谈一样，直接用两三句中文给学生一个可执行的建议。"
+                      "只用给出的事实，不写标题、分析过程或个人经历。")
+            brief = [message, f"请结合我的情况，举个例子说明如何{task}，再告诉我怎样检查{check}。"]
+            if profile:
+                brief.append(f"我的每周总时间是{profile['weeklyHours']:g}小时。"
+                             + "。".join(profile.get("constraints") or []))
+                if profile.get("goal") != message:
+                    brief.append("我的目标是" + profile["goal"])
+                if profile.get("background"):
+                    brief.append(profile["background"])
+            if prior:
+                brief.append("请补充一个新的核验办法，不另排时间。已讨论过" + prior[-1]["text"][:70])
+            if evidence:
+                brief.append("参考资料节选 " + evidence[0]["answer"][:260])
+            user = "\n".join(brief)
 
         avoid_texts = [r["text"] for r in prior[-4:]]
         protect_text = message + " " + s.anchor + " " + " ".join(p.keywords)
@@ -1044,9 +1081,9 @@ class RoundtableEngine:
         while True:
             raw, conf = self.generate_diverse(
                 system, user, avoid_texts=avoid_texts, protect_text=protect_text,
-                prefill=prefill, echo_penalty=penalty, max_new_tokens=95, temperature=temp,
+                prefill=prefill, echo_penalty=penalty, max_new_tokens=235, temperature=temp,
             )
-            text = clean_reply(raw, p, limit=130)
+            text = clean_reply(raw, p, limit=220)
             text, removed = self._dedupe(text, prior)
             vec = self.embedder.encode([text])[0] if text else active_vec
             audit = self.supervisor.audit_teacher(
@@ -1055,6 +1092,17 @@ class RoundtableEngine:
             text = audit["text"]
             if text:
                 vec = self.embedder.encode([text])[0]
+            audit["issues"].extend(council.issues(text, profile))
+            audit["issues"].extend(council.role_issues(text, p.id))
+            if text.endswith(("…", "：")) or re.search("判断过程|已知条件改变|以下是我对|你有足够的时间|意味着他们现在有足够", text):
+                audit["issues"].append("回答不完整或复述提示")
+            if not any(kw in text for kw in p.keywords) and p.id in council.CARDS:
+                task, check = council.CARDS[p.id]
+                if bigram_jaccard(text, task + check) < .02:
+                    audit["issues"].append("未给出本角色特有的判断")
+            if "绝对化承诺" in audit["fact_flags"]:
+                audit["issues"].append("无依据的保证")
+            audit["passed"] = not audit["issues"]
             if audit["passed"] or retries >= 1:
                 if not audit["passed"]:
                     audit_actions.extend(audit["issues"])
@@ -1067,16 +1115,21 @@ class RoundtableEngine:
             # 全新干净重写 Prompt（绝不提“你刚才的草稿”，避免 0.5B 输出“对不起我之前的回复…”）
             user = (
                 f"学生背景：{'；'.join(dossier)}\n"
-                f"学生问题：{to_third_person(message)}\n"
-                f"请你作为{p.name}，只给一条与「{p.angle or p.expertise}」直接相关的实操建议，不点名具体学校，不编造数字，最后问学生1个问题："
+                f"学生问题：{to_third_person(message)}\n{council.instruction(profile)}\n"
+                f"复核项：{'、'.join(audit['issues'])}。"
+                f"你负责{p.title}。围绕{council.CARDS.get(p.id, (p.angle,))[0]}，"
+                "只说两句建议，用一个具体例子解释怎么做、怎么查。不要复述题干，不列提纲，不虚构经历。"
             )
 
-        if len(text) < 15:
-            angle = _first_sentence(p.angle or p.expertise, 26)
-            text = f"从{p.title}的角度看，当下最关键的是先处理「{angle}」。结合你目前的情况，这部分你现在做到哪一步了？"
+            if compact:
+                user = "\n".join([*brief, "请直接给一个能交出来的例子，说明什么情况下需要改做法。不要复述问题。"])
+
+        if not audit["passed"]:
+            text = council.backup(p.id, profile, sub_round)
             vec = self.embedder.encode([text])[0]
             audit["focus"] = round(cos(vec, active_vec), 3)
-            audit["fact_score"] = 1.0
+            audit["fact_score"] = 0.0
+            conf = 0.0
             audit["role_flip"] = False
             audit_actions.append("Supervisor 专长兜底")
         if removed:
@@ -1086,6 +1139,7 @@ class RoundtableEngine:
         distinct = round(max(0.0, 1.0 - audit["max_jaccard"]), 3) if prior else 1.0
         return {
             "persona_id": p.id, "name": p.name, "avatar": p.avatar, "title": p.title,
+            "rule_fallback": not audit["passed"],
             "round": sub_round, "text": text,
             "confidence": round(conf, 3), "focus": audit["focus"],
             "fact_score": audit["fact_score"], "weight": weight,

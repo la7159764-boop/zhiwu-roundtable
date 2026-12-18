@@ -41,6 +41,7 @@ const emit = defineEmits<{
 }>()
 
 const RATING_LABELS: Record<number, string> = {
+  0: '请选择',
   1: '待大幅提升',
   2: '略有偏差',
   3: '基本符合',
@@ -49,11 +50,11 @@ const RATING_LABELS: Record<number, string> = {
 }
 
 const ratings = reactive<FeedbackRatings>({
-  personaAccuracy: 5,
-  matchQuality: 5,
-  contentDepth: 5,
-  roleDistinctness: 5,
-  evidenceTrust: 5,
+  personaAccuracy: 0,
+  matchQuality: 0,
+  contentDepth: 0,
+  roleDistinctness: 0,
+  evidenceTrust: 0,
 })
 
 const hoverRatings = reactive<Partial<Record<keyof FeedbackRatings, number>>>({})
@@ -110,7 +111,10 @@ const digDeeperHighlights = computed(() =>
   mapReactionTurns(savedRecord.value?.digDeeperTurnIds ?? []),
 )
 
+const answered = computed(() => FEEDBACK_DIMENSIONS.filter(dim => ratings[dim.key] > 0).length)
+const complete = computed(() => answered.value === FEEDBACK_DIMENSIONS.length)
 const currentAverage = computed(() => {
+  if (!complete.value) return '未评分'
   const source = showReceipt.value && savedRecord.value ? savedRecord.value.ratings : ratings
   const sum = FEEDBACK_DIMENSIONS.reduce((acc, dim) => acc + source[dim.key], 0)
   return (sum / FEEDBACK_DIMENSIONS.length).toFixed(1)
@@ -129,11 +133,11 @@ function hydrateFromSaved() {
     comment.value = existing.comment
     isEditing.value = false
   } else {
-    ratings.personaAccuracy = 5
-    ratings.matchQuality = 5
-    ratings.contentDepth = 5
-    ratings.roleDistinctness = 5
-    ratings.evidenceTrust = 5
+    ratings.personaAccuracy = 0
+    ratings.matchQuality = 0
+    ratings.contentDepth = 0
+    ratings.roleDistinctness = 0
+    ratings.evidenceTrust = 0
     selectedTags.value = []
     comment.value = ''
     isEditing.value = true
@@ -141,6 +145,10 @@ function hydrateFromSaved() {
 }
 
 watch(() => props.sessionKey, hydrateFromSaved, { immediate: true })
+watch(() => savedRecord.value?.submittedAt, (stamp, previous) => {
+  if (stamp && stamp !== previous && !isEditing.value) hydrateFromSaved()
+  if (stamp && !previous && !answered.value) hydrateFromSaved()
+})
 
 function setDimensionRating(key: keyof FeedbackRatings, value: number) {
   ratings[key] = value
@@ -159,6 +167,7 @@ function toggleTag(tag: string) {
 }
 
 function handleSubmit() {
+  if (!complete.value) return
   const saved = saveSessionFeedback({
     sessionKey: props.sessionKey,
     mode: props.mode,
@@ -188,7 +197,7 @@ function startEdit() {
 
 function handleExportSummary() {
   exportFeedbackReport()
-  exportNotice.value = '已导出全站用户评测汇总 JSON。'
+  exportNotice.value = '已导出本机用户评测汇总 JSON。'
 }
 
 function formatSubmittedTime(iso?: string): string {
@@ -208,20 +217,21 @@ function formatSubmittedTime(iso?: string): string {
           <span>体验评测与画像准确度反馈</span>
         </span>
         <h2 id="feedback-survey-heading" class="report-section-title">
-          {{ showReceipt ? '评测回执与累计准确度统计' : '这场圆桌是否真正帮到了你？' }}
+          {{ showReceipt ? '评测回执与本机评分统计' : '这场圆桌是否真正帮到了你？' }}
         </h2>
         <p class="report-section-sub">
           {{
             showReceipt
               ? '你的评分已计入本机评测看板，可随 Markdown 报告一同留档或导出汇总数据。'
-              : '从画像还原、推荐匹配、角色区分度与 RAG 证据可信度 5 个维度打分，即时生成本场评测回执。'
+              : '请独立评价画像、推荐、可执行度、角色差异和依据。仅保存在此设备，可导出。'
           }}
         </p>
       </div>
 
       <div class="feedback-score-pill" aria-label="当前综合评分">
         <strong>{{ currentAverage }}</strong>
-        <span>/ 5.0</span>
+        <span v-if="complete">/ 5.0</span>
+        <span v-else>{{ answered }}/5 项</span>
       </div>
     </header>
 
@@ -267,7 +277,7 @@ function formatSubmittedTime(iso?: string): string {
               <span class="feedback-meter-val">
                 <strong>{{ savedRecord.ratings[dim.key] }}.0</strong>
                 <small v-if="summaryStats.totalSubmissions > 1">
-                  全站均 {{ summaryStats.averages[dim.key].toFixed(1) }}
+                  本机均 {{ summaryStats.averages[dim.key].toFixed(1) }}
                 </small>
               </span>
             </div>
@@ -291,7 +301,7 @@ function formatSubmittedTime(iso?: string): string {
         </p>
       </div>
 
-      <aside class="feedback-stats-panel" aria-label="全站累计评测统计">
+      <aside class="feedback-stats-panel" aria-label="本机累计评测统计">
         <div class="feedback-stats-kpis">
           <div class="feedback-kpi">
             <strong>{{ summaryStats.totalSubmissions }}</strong>
@@ -299,7 +309,7 @@ function formatSubmittedTime(iso?: string): string {
           </div>
           <div class="feedback-kpi">
             <strong>{{ summaryStats.overallAverage.toFixed(1) }}</strong>
-            <span>全站综合均分</span>
+            <span>本机综合均分</span>
           </div>
           <div class="feedback-kpi">
             <strong>{{ summaryStats.totalHelpfulTurns + summaryStats.totalDigDeeperTurns }}</strong>
@@ -366,7 +376,7 @@ function formatSubmittedTime(iso?: string): string {
               </button>
             </div>
             <span class="feedback-score-desc">
-              <strong>{{ displayedScore(dim.key) }}分</strong>
+              <strong v-if="ratings[dim.key]">{{ ratings[dim.key] }}分</strong>
               <span>{{ RATING_LABELS[displayedScore(dim.key)] }}</span>
             </span>
           </div>
@@ -408,7 +418,8 @@ function formatSubmittedTime(iso?: string): string {
         <button v-if="hasSubmitted" type="button" class="report-btn is-secondary" @click="isEditing = false">
           取消修改
         </button>
-        <button type="submit" class="report-btn is-primary">
+        <span v-if="!complete" class="meta-text" role="status">还有 {{ 5 - answered }} 项未评</span>
+        <button type="submit" :disabled="!complete" class="report-btn is-primary">
           <AppIcon :icon="CheckCircle" />
           <span>{{ hasSubmitted ? '更新体验反馈' : '提交体验反馈' }}</span>
         </button>

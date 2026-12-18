@@ -851,7 +851,7 @@ function buildCrossAiWellbeingCase(): ReplayCase {
 
 export const defaultReplayCase: ReplayCase = {
   ...(plan01 as ReplayCase),
-  subtitle: '4 位不同立场导师正面交锋，含轮中插话重评与真实证据溯源',
+  subtitle: '4 位不同立场导师正面交锋，含轮中插话重评与演示资料（需核验）',
   tags: ['科研 vs 工程', '保研绩点', '轮中插话'],
   highlightPersona: '大二 · 软工 · 绩点前 22% · 8h/周',
 }
@@ -861,6 +861,14 @@ export const replayCases: ReplayCase[] = [
   buildPostgradInternCase(),
   buildCrossAiWellbeingCase(),
 ]
+
+// An example with a portal link is not an authenticated quotation.
+for (const item of replayCases) {
+  for (const e of [...item.evidence, ...item.result.evidenceIndex]) e.provenance = 'example'
+  for (const rec of item.result.recommendations) {
+    if (rec.kind === 'fact') rec.kind = 'role_opinion'
+  }
+}
 
 const frameById = reactive(new Map<string, number>())
 

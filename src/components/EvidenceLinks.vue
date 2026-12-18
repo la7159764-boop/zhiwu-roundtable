@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { ArrowUpRight, Clock, ShieldCheck, ShieldLock } from 'reicon-vue'
 import type { Evidence } from '../domain/interview'
+import { evidenceLabel } from '../services/evidenceLabels'
 import AppIcon from './AppIcon.vue'
 import '../styles/result-rag.css'
 
@@ -66,8 +67,8 @@ const entries = computed<ResolvedEvidenceItem[]>(() => {
 
     if (entry.status === 'available') {
       statusTone = 'is-available'
-      statusLabel = '官方可溯源'
-      compactStatusLabel = '可溯源'
+      statusLabel = evidenceLabel(entry)
+      compactStatusLabel = statusLabel
     } else if (entry.status === 'restricted') {
       statusTone = 'is-restricted'
       statusLabel = '授权复核中'

@@ -1,6 +1,17 @@
 import { reactive } from 'vue'
 import { getRoleTheme } from './roleTheme'
 
+import type { TurnEmotion } from '../domain/interview'
+
+export function speechStyle(roleId: string, emotion?: TurnEmotion | null, multiplier = 1) {
+  const base = getRoleTheme(roleId).voiceProfile
+  const tone = emotion?.level === 'negative' ? -.1 : emotion?.level === 'positive' ? .06 : 0
+  return {
+    pitch: Math.max(.6, Math.min(1.6, base.pitch + tone * .7)),
+    rate: Math.max(.6, Math.min(1.8, (base.rate + tone) * multiplier)),
+  }
+}
+
 const hasSpeechApi = typeof window !== 'undefined'
   && typeof window.speechSynthesis !== 'undefined'
   && typeof SpeechSynthesisUtterance !== 'undefined'
@@ -99,6 +110,7 @@ export function speakRoleText(
   text: string,
   roleId: string,
   roleName?: string,
+  emotion?: TurnEmotion | null,
 ): boolean {
   if (!hasSpeechApi) return false
   const clean = sanitizeForSpeech(text)
@@ -113,8 +125,9 @@ export function speakRoleText(
     const utterance = new SpeechSynthesisUtterance(clean)
     utterance.lang = voice?.lang || 'zh-CN'
     if (voice) utterance.voice = voice
-    utterance.pitch = Math.max(0.6, Math.min(1.6, theme.voiceProfile.pitch))
-    utterance.rate = Math.max(0.6, Math.min(1.8, theme.voiceProfile.rate * ttsState.rateMultiplier))
+    const style = speechStyle(roleId, emotion, ttsState.rateMultiplier)
+    utterance.pitch = style.pitch
+    utterance.rate = style.rate
 
     utterance.onstart = () => {
       if (ticket !== playGeneration) return
@@ -150,12 +163,13 @@ export function toggleSpeak(
   text: string,
   roleId: string,
   roleName?: string,
+  emotion?: TurnEmotion | null,
 ): boolean {
   if (ttsState.speakingKey === key) {
     stopSpeech()
     return false
   }
-  return speakRoleText(key, text, roleId, roleName)
+  return speakRoleText(key, text, roleId, roleName, emotion)
 }
 
 export function setAutoSpeak(enabled: boolean): void {

@@ -23,6 +23,8 @@ export type CharacterAction =
 export type CharacterEmotion = 'neutral' | 'curious' | 'inspired' | 'warm' | 'focused'
 
 export interface StageSpeechBubble {
+  headline?: string
+  emotion?: Turn['emotion']
   student: boolean
   highlights?: string[]
   highlightSpans?: HighlightSpan[]
