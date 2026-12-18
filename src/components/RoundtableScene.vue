@@ -3,7 +3,6 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { ArrowRight, FileText, Stop, VolumeHigh } from 'reicon-vue'
 import campusURL from '../assets/seminar/hunnan.png'
 import roomURL from '../assets/seminar/seminar-room.webp'
@@ -26,7 +25,7 @@ import { roomView, tableShot } from './seminar/camera'
 import { seatPosition, shortestYaw, Turntable } from './seminar/turntable'
 import { createCampusSkins } from './seminar/campusSkins'
 import { perform, type Performer } from './seminar/motion'
-import { createWhitePerson, type WhitePersonTemplate } from './seminar/participant'
+import { seatingDuration, leavingDuration } from './seminar/seating'
 import { createSeminarRoom } from './seminar/room'
 import '../styles/interview-stage.css'
 
@@ -184,7 +183,12 @@ interface CharacterRig extends Performer {
   group: THREE.Group
   seatPos: THREE.Vector3
   baseRotY: number
-  roleMaterials: THREE.MeshStandardMaterial[]
+  object: THREE.Group
+  face: THREE.Group
+  chair: THREE.Mesh
+  contact: THREE.Mesh
+  pose: ReturnType<ReturnType<typeof createCampusSkins>['createSeat']>['pose']
+  progress: number
   accentHex: string
   accentColor: THREE.Color
   floorRingMat: THREE.MeshBasicMaterial
@@ -194,7 +198,7 @@ interface CharacterRig extends Performer {
 
 const people = new Map<string, CharacterRig>()
 const worldSeats: CharacterRig['worldSeat'][] = []
-const departing = new Map<CharacterRig, { time: number, scale: number }>()
+const departing = new Map<CharacterRig, {time: number, progress: number}>()
 
 interface CameraPreset {
   azimuth: number
@@ -277,7 +281,7 @@ const anchor = new THREE.Vector3()
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const sky = new THREE.Color()
 
-let whitePersonTemplate: WhitePersonTemplate | undefined
+let castReady = false
 let roomPanorama: THREE.Texture
 let campusTexture: THREE.Texture | null = null
 let architecture: ReturnType<typeof createSeminarRoom>
@@ -292,7 +296,7 @@ const speaker = computed(() => {
 })
 
 function followSpeaker(instant = false) {
-  if (!turntable || !controls || !whitePersonTemplate) return
+  if (!turntable || !controls || !castReady) return
   if (isUserDragging) {
     followAfterDrag = true
     return
@@ -512,27 +516,6 @@ function createRealisticTable(): THREE.Group {
   return group
 }
 
-// The chair is rigid, so its legs, cushions and trim need just three draw calls.
-function batchChair(chair: THREE.Group) {
-  const batches = new Map<THREE.Material, THREE.BufferGeometry[]>()
-  for (const mesh of chair.children) {
-    if (!(mesh instanceof THREE.Mesh)) continue
-    mesh.updateMatrix()
-    const part = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry
-    const parts = batches.get(mesh.material) ?? []
-    parts.push(part.applyMatrix4(mesh.matrix))
-    batches.set(mesh.material, parts)
-    if (part !== mesh.geometry) mesh.geometry.dispose()
-  }
-  chair.clear()
-  for (const [mat, parts] of batches) {
-    const merged = new THREE.Mesh(mergeGeometries(parts), mat)
-    merged.castShadow = true
-    chair.add(merged)
-    for (const part of parts) part.dispose()
-  }
-}
-
 function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): CharacterRig {
   const { seatPos, baseRotY } = seatPosition(index, total)
   const theme = themeForRole(role)
@@ -543,75 +526,9 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
   group.rotation.y = baseRotY
   group.userData = { roleId: role.id }
 
-  // --- Modern Ergonomic Leather & Brushed Steel Conference Chair with Persona Accent Trim ---
-  const metalMat = new THREE.MeshStandardMaterial({ color: '#343b41', roughness: 0.3, metalness: 0.78 })
-  const leatherColor = new THREE.Color('#485760').lerp(accentColor, role.type === 'student' ? 0.1 : 0.16)
-  const leatherMat = new THREE.MeshStandardMaterial({ color: leatherColor, roughness: 0.74, metalness: 0 })
-  const accentTrimMat = new THREE.MeshStandardMaterial({
-    color: accentColor,
-    emissive: accentColor,
-    emissiveIntensity: 0.22,
-    roughness: 0.32,
-    metalness: 0.25,
-  })
-  const chair = new THREE.Group()
-  chair.name = 'Chair'
-  chair.position.z = -0.04
-
-  const seat = new THREE.Mesh(new RoundedBoxGeometry(0.56, 0.075, 0.52, 4, 0.03), leatherMat)
-  seat.position.y = 0.47
-  seat.castShadow = true
-  chair.add(seat)
-
-  const backRest = new THREE.Mesh(new RoundedBoxGeometry(0.52, 0.56, 0.065, 4, 0.025), leatherMat)
-  backRest.position.set(0, 0.78, -0.23)
-  backRest.rotation.x = -0.09
-  backRest.castShadow = true
-  chair.add(backRest)
-
-  const backShell = new THREE.Mesh(new RoundedBoxGeometry(0.545, 0.585, 0.035, 4, 0.025), metalMat)
-  backShell.position.set(0, 0.78, -0.275)
-  backShell.rotation.x = -0.09
-  backShell.castShadow = true
-  chair.add(backShell)
-
-  // Signature colored crest strip along top of chair backrest
-  const crestTrim = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.026, 0.052, 3, 0.01), accentTrimMat)
-  crestTrim.position.set(0, 1.055, -0.26)
-  crestTrim.rotation.x = -0.09
-  chair.add(crestTrim)
-
-  for (const x of [-0.18, 0.18]) {
-    const support = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.34, 12), metalMat)
-    support.position.set(x, 0.57, -0.245)
-    support.castShadow = true
-    chair.add(support)
-  }
-  const lumbarSeam = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.012, 0.01, 2, 0.004), accentTrimMat)
-  lumbarSeam.position.set(0, 0.73, -0.19)
-  chair.add(lumbarSeam)
-
-  for (const side of [-1, 1]) {
-    const armPost = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.21, 12), metalMat)
-    armPost.position.set(side * 0.28, 0.575, 0.015)
-    chair.add(armPost)
-    const armPad = new THREE.Mesh(new RoundedBoxGeometry(0.065, 0.038, 0.32, 3, 0.016), leatherMat)
-    armPad.position.set(side * 0.28, 0.69, 0.035)
-    armPad.castShadow = true
-    chair.add(armPad)
-  }
-  const underSeat = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.034, 0.41, 3, 0.014), metalMat)
-  underSeat.position.y = 0.418
-  chair.add(underSeat)
-
-  for (const [lx, lz] of [[-0.22, -0.2], [0.22, -0.2], [-0.22, 0.2], [0.22, 0.2]]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.012, 0.46, 10), metalMat)
-    leg.position.set(lx, 0.23, lz)
-    leg.castShadow = true
-    chair.add(leg)
-  }
-  batchChair(chair)
-  group.add(chair)
+  const body = campusSkins.createSeat(role)
+  const { chair } = body
+  group.add(chair, body.object)
 
   // Broad contact shade under the seat and shoes, including in night lighting.
   const contact = new THREE.Mesh(
@@ -636,12 +553,6 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
   floorRing.position.set(0, 0.006, chair.position.z)
   group.add(floorRing)
 
-  const body = createWhitePerson(whitePersonTemplate!, theme.accent, role.type === 'student')
-  body.object.position.y = 0.012
-  group.add(body.object)
-  // The portrait mesh uses this seat's animated skeleton.
-  campusSkins.attach(body, role)
-
   // --- Photorealistic Tabletop Props with Persona Color Details & Animated Writing Pen ---
   let pen: THREE.Mesh | undefined
   let heldPen: THREE.Mesh | undefined
@@ -665,7 +576,7 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
 
     const laptopBadge = new THREE.Mesh(
       new RoundedBoxGeometry(0.09, 0.014, 0.004, 2, 0.002),
-      accentTrimMat,
+      new THREE.MeshStandardMaterial({ color: accentColor, roughness: .45 }),
     )
     laptopBadge.position.set(-0.04, 0.91, 0.586)
     laptopBadge.rotation.x = -0.22
@@ -691,9 +602,9 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
     group.add(pen)
     heldPen = pen.clone()
     heldPen.rotation.set(0.36, 0, -0.42)
-    heldPen.position.set(0.006, 0.042, 0.115)
+    heldPen.position.set(.005, .01, 0)
     heldPen.visible = false
-    body.rightHand.add(heldPen)
+    body.grip.add(heldPen)
   }
 
   // Tabletop Acrylic Identity Nameplate with Luminous Persona Color Bar
@@ -748,6 +659,8 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
     seatPos,
     baseRotY,
     ...body,
+    contact,
+    progress: 0,
     accentHex: theme.accent,
     accentColor,
     floorRingMat,
@@ -762,15 +675,12 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
   }
 }
 
-function disposeObject(root: THREE.Object3D, preserveSharedPerson = true) {
+function disposeObject(root: THREE.Object3D) {
   root.traverse((obj) => {
     if (obj instanceof THREE.SkinnedMesh) obj.skeleton.dispose()
     if (obj instanceof THREE.Mesh) {
-      if (preserveSharedPerson && obj.userData.sharedWhitePerson) {
-        if (obj.userData.clonedRoleMaterial) {
-          const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
-          for (const material of mats) material.dispose()
-        }
+      if (obj.userData.castInstance) {
+        obj.material.dispose()
         return
       }
       obj.geometry.dispose()
@@ -778,7 +688,7 @@ function disposeObject(root: THREE.Object3D, preserveSharedPerson = true) {
       for (const material of mats) {
         if (material instanceof THREE.MeshStandardMaterial) {
           for (const texture of [material.map, material.bumpMap, material.roughnessMap]) {
-            texture?.dispose()
+            if (texture && texture !== softGlowTexture && texture !== haloTexture) texture.dispose()
           }
         }
         material.dispose()
@@ -927,39 +837,69 @@ function syncDialogueArc() {
   }
 }
 
+function placeAtSeat(rig: CharacterRig, progress: number, leaving = false) {
+  rig.progress = progress
+  rig.group.visible = progress > 0
+  if (!rig.group.visible) return
+  const path = rig.pose(progress,leaving)
+  rig.chair.position.z = path.chair
+  rig.contact.position.z = path.chair + .1
+  const material = rig.chair.material as THREE.MeshStandardMaterial
+  const fade = path.furniture < 1
+  if (material.transparent !== fade) {
+    material.transparent = fade
+    material.needsUpdate = true
+  }
+  material.opacity = path.furniture
+  ;(rig.contact.material as THREE.MeshBasicMaterial).opacity = .36 * path.furniture
+  if (progress < .88) {
+    if (rig.heldPen) rig.heldPen.visible = false
+    if (rig.pen) rig.pen.visible = true
+  }
+}
+
+function releaseSeat(rig: CharacterRig) {
+  peopleGroup.remove(rig.group)
+  disposeObject(rig.group)
+  departing.delete(rig)
+}
+
 function rebuildPeople() {
-  if (!peopleGroup || !whitePersonTemplate) return
+  if (!peopleGroup || !castReady) return
   const now = performance.now()
+  const immediate = reducedMotion.matches || !stageState.visible || document.hidden
   for (const [id, entry] of people) {
     if (props.roles.some(role => role.id === id && portraitKey(role) === entry.portrait)) continue
     people.delete(id)
-    if (reducedMotion.matches || !stageState.visible || document.hidden) {
-      disposeObject(entry.group)
-      peopleGroup.remove(entry.group)
-    } else {
-      // Hold the cache reference until the outgoing character has left the frame.
-      departing.set(entry, { time: now, scale: entry.group.scale.x })
+    if (immediate || !entry.progress) releaseSeat(entry)
+    else {
+      departing.set(entry, { time: now, progress: entry.progress })
       entry.group.userData.roleId = undefined
     }
   }
 
+  let delay = 0
+  for (const exit of departing.values()) {
+    delay = Math.max(delay, exit.time + leavingDuration * exit.progress - now)
+  }
+  let arrivals = 0
   props.roles.forEach((role, index) => {
     const seated = people.get(role.id)
     if (seated) {
       const { seatPos, baseRotY } = seatPosition(index, props.roles.length)
       if (!seatPos.equals(seated.seatPos)) {
-        seated.fromSeat = { yaw: seated.group.rotation.y, time: now }
+        seated.fromSeat = { yaw: seated.group.rotation.y, time: now + delay }
         seated.seatPos.copy(seatPos)
         seated.baseRotY = baseRotY
       }
       return
     }
     const rig = createPersonAtSeat(role, index, props.roles.length)
-    rig.enteredAt = now
+    rig.enteredAt = immediate ? now-seatingDuration : now + delay + 125*arrivals++
+    placeAtSeat(rig, immediate ? 1 : 0)
     peopleGroup.add(rig.group)
     people.set(role.id, rig)
   })
-  campusSkins.prune()
   worldSeats.length = 0
   for (const rig of people.values()) worldSeats.push(rig.worldSeat)
   syncDialogueArc()
@@ -1137,14 +1077,16 @@ function updateLabels() {
     const rig = people.get(role.id)
     if (!rig) continue
     // World space includes the common parent rotation and the entry/exit motion.
-    anchor.set(0, 1.34, 0).applyMatrix4(rig.group.matrixWorld)
+    rig.face.getWorldPosition(anchor)
     const foreground = anchor.x * renderCamera.position.x + anchor.z * renderCamera.position.z > .6
     anchor.project(renderCamera)
     const headX = Math.round((anchor.x * 0.5 + 0.5) * width)
     const headY = Math.round((-anchor.y * 0.5 + 0.5) * height)
-    const hidden = Math.abs(anchor.z) > 1 || Math.abs(anchor.x) > 1 || Math.abs(anchor.y) > 1
+    const hidden = !rig.group.visible || rig.progress < .23 || Math.abs(anchor.z) > 1 || Math.abs(anchor.x) > 1 || Math.abs(anchor.y) > 1
 
-    anchor.set(0, 1.19, 0).applyMatrix4(rig.group.matrixWorld).project(renderCamera)
+    rig.face.getWorldPosition(anchor)
+    anchor.y -= .14
+    anchor.project(renderCamera)
     const templeX = Math.round((anchor.x * 0.5 + 0.5) * width)
     const templeY = Math.round((-anchor.y * 0.5 + 0.5) * height)
 
@@ -1207,8 +1149,11 @@ function updateLabels() {
       const highestPillTop = overlappingPills.length
         ? Math.min(...overlappingPills.map((person) => person.y - 38))
         : speaker.y - 38
-      const bubbleHeight = bubbleEl.value.offsetHeight || 124
-      const clampedTop = Math.round(Math.max(mobile ? 120 : 62, highestPillTop - bubbleHeight - 12))
+      const minTop = mobile ? 120 : 62
+      // Keep the live speaker's forehead clear on short laptop viewports.
+      bubbleEl.value.classList.toggle('is-tight', speaker.headY - minTop < 119)
+      const bubbleHeight = bubbleEl.value.offsetHeight || 78
+      const clampedTop = Math.round(Math.max(minTop, highestPillTop - bubbleHeight - 12))
       const tailX = Math.round(Math.max(24, Math.min(bubbleWidth - 24, speaker.x - clampedLeft)))
 
       bubbleEl.value.style.width = `${bubbleWidth}px`
@@ -1269,7 +1214,7 @@ function resolveAction(roleId: string, rig: CharacterRig, now: number): Characte
   if (props.thinkingRoleId === roleId) return 'thinking'
   if (props.activeRoleId === roleId) return 'speaking'
   if (props.linkToRoleId === roleId && props.activeRoleId && props.activeRoleId !== roleId) return 'nodding'
-  if (now - rig.enteredAt < 1700) return 'greeting'
+  if (now - rig.enteredAt < seatingDuration + 850) return 'greeting'
   return 'idle'
 }
 
@@ -1278,7 +1223,8 @@ function animate(time: number) {
   if (!host.value?.offsetWidth || document.hidden) return
 
   if (lightweight) {
-    const moving = turntable.moving || isUserDragging || cameraTween || departing.size
+    const moving = turntable.moving || isUserDragging || cameraTween || departing.size ||
+      [...people.values()].some(rig => rig.progress < 1 || rig.fromSeat)
     if (time - lastFrameTime < (moving ? 15 : 32)) return
   }
   turntable.advance(time, reducedMotion.matches)
@@ -1357,15 +1303,9 @@ function animate(time: number) {
   const effectiveSpeakerId = ttsState.speakingRoleId ?? props.activeRoleId
 
   for (const [rig, exit] of departing) {
-    const t = reducedMotion.matches ? 1 : THREE.MathUtils.clamp((time - exit.time) / 280, 0, 1)
-    rig.group.scale.setScalar(exit.scale * (1 - t * t))
-    rig.group.position.copy(rig.seatPos).multiplyScalar(1 + t * .42)
-    if (t === 1) {
-      peopleGroup.remove(rig.group)
-      disposeObject(rig.group)
-      departing.delete(rig)
-      campusSkins.prune()
-    }
+    const progress = reducedMotion.matches ? 0 : exit.progress - (time-exit.time)/leavingDuration
+    if (progress <= 0) releaseSeat(rig)
+    else placeAtSeat(rig, progress, exit.progress >= .49)
   }
 
   for (const [roleId, rig] of people) {
@@ -1389,17 +1329,12 @@ function animate(time: number) {
       delta,
     )
 
-    const entryProgress = reducedMotion.matches ? 1 : Math.min(1, Math.max(0, (time - rig.enteredAt) / 450))
-    const entryEase = 1 - Math.pow(1 - entryProgress, 3)
-    rig.group.scale.setScalar(.62 + entryEase * .38)
     if (rig.fromSeat) {
       const from = rig.fromSeat
       const mix = reducedMotion.matches ? 1 : THREE.MathUtils.smoothstep(time - from.time, 0, 420)
       rig.group.rotation.y = from.yaw + shortestYaw(from.yaw, rig.baseRotY) * mix
       rig.group.position.set(0, 0, -rig.seatPos.length()).applyQuaternion(rig.group.quaternion)
       if (mix === 1) rig.fromSeat = undefined
-    } else if (entryEase < 1) {
-      rig.group.position.copy(rig.seatPos).multiplyScalar(1 + .4 * (1 - entryEase))
     } else {
       rig.group.position.copy(rig.seatPos)
     }
@@ -1426,6 +1361,7 @@ function animate(time: number) {
 
     const motionTurn = props.turnId ?? props.speechBubble?.turnId ?? props.sceneKey
     perform(rig, action, emotion, motionTurn, targetYaw, time, delta, reducedMotion.matches)
+    placeAtSeat(rig, reducedMotion.matches ? 1 : THREE.MathUtils.clamp((time-rig.enteredAt)/seatingDuration, 0, 1))
   }
 
   // Update tabletop speaker focus halo (colored dynamically per speaking persona!)
@@ -1662,8 +1598,24 @@ onMounted(async () => {
   frameId = requestAnimationFrame(animate)
 
   try {
-    whitePersonTemplate = await campusSkins.loadWhitePerson()
+    const studio = await campusSkins.prepare()
     if (disposed) return
+    architecture.room.add(studio)
+    const footprints: Record<string, [number,number]> = {
+      Biplane: [.68,.38], Camera: [.63,.38], Robot: [.36,.26], Rover: [.89,.43],
+    }
+    for (const [name, [width, depth]] of Object.entries(footprints)) {
+      const exhibit = studio.getObjectByName(name)
+      if (!exhibit) continue
+      const shade = new THREE.Mesh(new THREE.PlaneGeometry(width,depth),
+        new THREE.MeshBasicMaterial({map:softGlowTexture,color:'#271607',transparent:true,
+          opacity:.64,depthWrite:false}))
+      shade.rotation.x = -Math.PI/2
+      shade.position.copy(exhibit.position)
+      shade.position.y += .002
+      architecture.room.add(shade)
+    }
+    castReady = true
     rebuildPeople()
     stageState.ready = true
     followSpeaker(true)
@@ -1738,7 +1690,6 @@ onUnmounted(() => {
     renderer.domElement.removeEventListener('pointerup', onPointerUp)
     renderer.domElement.removeEventListener('pointermove', onPointerMove)
     disposeObject(scene)
-    if (whitePersonTemplate) disposeObject(whitePersonTemplate.object, false)
     roomPanorama.dispose()
     renderer.dispose()
     renderer.domElement.remove()
@@ -2070,7 +2021,7 @@ onUnmounted(() => {
             v-if="speechBubble && bubbleTheme"
             :key="speechBubble.turnId"
             ref="bubbleEl"
-            class="roundtable-speech-bubble rt-rich-bubble liquid-glass"
+            class="roundtable-speech-bubble rt-rich-bubble rt-seat-note liquid-glass"
             :style="{
               '--role-accent': bubbleTheme.accent,
               '--role-soft': isDarkTheme ? bubbleTheme.darkSoftBg : bubbleTheme.softBg,
@@ -2098,6 +2049,15 @@ onUnmounted(() => {
               </div>
 
               <div class="rt-bubble-head-right">
+                <button
+                  v-if="(speechBubble.evidenceCount ?? 0) > 0"
+                  type="button"
+                  class="rt-seat-source"
+                  :title="speechBubble.firstEvidenceLabel"
+                  @click.stop="emit('bubbleEvidenceClick', speechBubble, $event)"
+                >
+                  <AppIcon :icon="FileText" />{{ speechBubble.evidenceCount }} 份依据
+                </button>
                 <span class="rt-bubble-seq" :class="{ 'is-supplement': speechBubble.isSupplement }">
                   第 {{ speechBubble.round ?? speechBubble.seq }} 轮
                 </span>
@@ -2118,22 +2078,10 @@ onUnmounted(() => {
             <button
               type="button"
               class="rt-bubble-body-hit"
+              aria-label="查看完整发言"
               @click="emit('bubbleClick', speechBubble)"
             >
-              <SpeechBlocks class="rt-bubble-text" preview="stage" :student="speechBubble.student" :highlights="speechBubble.highlightSpans?.length ? speechBubble.highlightSpans : speechBubble.highlights" :text="speechBubble.text" />
-            </button>
-
-            <button
-              v-if="(speechBubble.evidenceCount ?? 0) > 0"
-              type="button"
-              class="rt-bubble-evidence-btn"
-              @click.stop="emit('bubbleEvidenceClick', speechBubble, $event)"
-            >
-              <AppIcon :icon="FileText" />
-              <span class="rt-bubble-ev-label">
-                引用 {{ speechBubble.evidenceCount }} 份依据<template v-if="speechBubble.firstEvidenceLabel"> · {{ speechBubble.firstEvidenceLabel }}</template>
-              </span>
-              <AppIcon :icon="ArrowRight" />
+              <span class="rt-seat-headline">{{ speechBubble.headline || speechBubble.text }}</span>
             </button>
 
             <span class="rt-bubble-tail" aria-hidden="true" />

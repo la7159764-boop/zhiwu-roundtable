@@ -5,8 +5,8 @@ const halfWidth = 5.1
 const back = -2.65
 const front = 11
 const height = 3.02
-const windowHalf = 2.25
-const plantX = -2.12
+const windowHalf = 1.035
+const plantX = -2.79
 const plantZ = -1.72
 
 // The carpet is continuous under the chairs. Bake the broad contact shadows
@@ -42,10 +42,61 @@ function createFloor() {
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
   const floor = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-    color: '#b6b6af', vertexColors: true, map: weave, roughness: .96,
+    color: '#a79984', vertexColors: true, map: weave, roughness: .96,
   }))
   floor.receiveShadow = true
   return floor
+}
+
+// The cases use baked gradients so the mobile view doesn't need four shadow maps.
+function displayLight() {
+  const canvas = document.createElement('canvas')
+  canvas.width = 384
+  canvas.height = 192
+  const ctx = canvas.getContext('2d')!
+  const falloff = ctx.createRadialGradient(192,22,2,192,40,219)
+  falloff.addColorStop(0, '#c0be91')
+  falloff.addColorStop(.14, '#75958b')
+  falloff.addColorStop(.62, '#385e61')
+  falloff.addColorStop(1, '#142d32')
+  ctx.fillStyle = falloff
+  ctx.fillRect(0,0,384,192)
+  const shade = ctx.createLinearGradient(0,0,0,192)
+  shade.addColorStop(0,'rgba(0,0,0,.25)')
+  shade.addColorStop(.12,'rgba(0,0,0,0)')
+  shade.addColorStop(.73,'rgba(0,0,0,.1)')
+  shade.addColorStop(1,'rgba(0,0,0,.57)')
+  ctx.fillStyle = shade
+  ctx.fillRect(0,0,384,192)
+  const map = new THREE.CanvasTexture(canvas)
+  map.colorSpace = THREE.SRGBColorSpace
+  return new THREE.MeshStandardMaterial({map,emissiveMap:map,emissive:0xffffff,roughness:.82})
+}
+
+function studioRug() {
+  const size=256
+  const pixels=new Uint8Array(size*size*4)
+  for(let i=0;i<size*size;i++){
+    const x=i%size, y=Math.floor(i/size)
+    const v=202+((x*479+y*83+x*y*57)%36)+((x^y)&1)*16
+    pixels.set([v,v,v,255],i*4)
+  }
+  const map=new THREE.DataTexture(pixels,size,size)
+  map.wrapS=map.wrapT=THREE.RepeatWrapping
+  map.repeat.set(3,3)
+  map.magFilter=THREE.LinearFilter
+  map.minFilter=THREE.LinearMipmapLinearFilter
+  map.generateMipmaps=map.needsUpdate=true
+  const mesh=new THREE.RingGeometry(0,1.82,96,42).rotateX(-Math.PI/2)
+  const points=mesh.getAttribute('position')
+  const colors=new Float32Array(points.count*3)
+  for(let i=0;i<points.count;i++) {
+    const r=Math.hypot(points.getX(i),points.getZ(i))
+    const color=(.94-.53*Math.exp(-3*r*r))*(r>1.70?.82:1)
+    colors.fill(color,i*3,i*3+3)
+  }
+  mesh.setAttribute('color',new THREE.BufferAttribute(colors,3))
+  return new THREE.Mesh(mesh,new THREE.MeshStandardMaterial({map,color:'#588084',vertexColors:true,roughness:1}))
 }
 
 export function createSeminarRoom(campus: THREE.Texture) {
@@ -54,6 +105,18 @@ export function createSeminarRoom(campus: THREE.Texture) {
   const ceiling = new THREE.Group()
   const entrance = new THREE.Group()
   room.add(partition, ceiling, entrance, createFloor())
+
+  room.name = 'Rodin studio'
+  const carpet = studioRug()
+  carpet.position.y = .001
+  carpet.receiveShadow = true
+  room.add(carpet)
+  const border = new THREE.MeshStandardMaterial({color:'#c9b992',roughness:.87})
+  for (const radius of [1.68, 1.714, 1.782]) {
+    const band = new THREE.Mesh(new THREE.RingGeometry(radius, radius+.008, 96).rotateX(-Math.PI/2), border)
+    band.position.y=.002
+    room.add(band)
+  }
 
   // Static parts share one draw call per material in each section.
   const batches = new Map<THREE.Group, Map<THREE.Material, THREE.BufferGeometry[]>>()
@@ -70,9 +133,12 @@ export function createSeminarRoom(campus: THREE.Texture) {
   }
   const frames = new THREE.MeshStandardMaterial({ color: '#404b50', metalness: .5, roughness: .4 })
   const plaster = new THREE.MeshStandardMaterial({ color: '#e2e2d9', roughness: .95 })
+  const lighting = displayLight()
+  const teal = new THREE.MeshStandardMaterial({ color: '#204d51', roughness: .72 })
+  const brass = new THREE.MeshStandardMaterial({ color: '#d4a666', metalness: .48, roughness: .42 })
   const felt = new THREE.MeshStandardMaterial({ color: '#9eafb2', roughness: .94 })
   const oak = new THREE.MeshStandardMaterial({ color: '#c8a47d', roughness: .68 })
-  const walnut = new THREE.MeshStandardMaterial({ color: '#73513e', roughness: .75 })
+  const walnut = new THREE.MeshStandardMaterial({ color: '#684131', roughness: .75 })
   const light = new THREE.MeshStandardMaterial({
     color: '#fff4df', emissive: '#ffe5bc', emissiveIntensity: 1.15, roughness: .6,
   })
@@ -88,8 +154,32 @@ export function createSeminarRoom(campus: THREE.Texture) {
     }
     const pier = halfWidth - windowHalf
     panel(pier, height, .16, side * (windowHalf + pier / 2), height / 2, back + .08, walnut)
-    for (let i = 0; i < 7; i++) {
-      panel(.044, height, .07, side * (windowHalf + .045 + i * .073), height / 2, back + .19, oak)
+    // Twin display bays. Each pair of Rodin exhibits sits directly on its shelf.
+    const cx = side * 1.70
+    panel(1.26,2.91,.05,cx,1.455,-2.46,teal)
+    for (const offset of [-.598,.598]) {
+      panel(.075,2.94,.56,cx+offset,1.47,-2.225,oak)
+      panel(.012,2.14,.015,cx+offset,.78+1.07,-1.937,brass)
+    }
+    panel(1.15,.70,.50,cx,.35,-2.23,walnut)
+    for (const d of [-1,1]) {
+      panel(.549,.62,.026,cx+d*.28,.374,-1.962,teal)
+      panel(.042,.019,.026,cx+d*.072,.575,-1.936,brass)
+    }
+    for (const y of [.79,1.39,2.02,2.75]) {
+      panel(1.17,.054,.585,cx,y-.027,-2.22,oak)
+      panel(1.17,.012,.016,cx,y-.03,-1.925,brass)
+      if (y>.8) {
+        const low = y<1.5 ? .79 : y<2.2 ? 1.39 : 2.02
+        add(new THREE.PlaneGeometry(1.15,y-low).translate(cx,(y+low)*.5,-2.428),lighting)
+        panel(1.09,.011,.04,cx,y-.059,-2.06,light)
+        panel(1.10,.009,.016,cx,y-.059,-1.936,light)
+      }
+    }
+    for(let i=0;i<4;i++) panel(.04,2.95,.07,side*(2.38+i*.069),1.475,-2.38,oak)
+    for(let i=0;i<13;i++) {
+      const h=.25+.011*((i*13)%8)
+      panel(.047,h,.18,cx+side*(.48-i*.056),2.02+h*.5,-2.205,[oak,plaster,walnut,teal][i%4])
     }
   }
 
@@ -104,11 +194,26 @@ export function createSeminarRoom(campus: THREE.Texture) {
   panel(windowHalf * 2 + .08, .046, .36, 0, sill, back + .16, oak)
   panel(windowHalf * 2, height - lintel, .25, 0, (height + lintel) / 2, back + .115, plaster)
   for (const y of [sill + .035, lintel - .025]) panel(windowHalf * 2, .055, .12, 0, y, back + .04, frames)
-  for (const x of [-windowHalf, -.82, .82, windowHalf]) {
+  for (const x of [-windowHalf, windowHalf]) {
     panel(.043, lintel - sill, .11, x, (sill + lintel) / 2, back + .04, frames)
   }
   add(new THREE.PlaneGeometry(windowHalf * 2, lintel - sill)
     .translate(0, (sill + lintel) / 2, back), glass)
+
+  // Arched oak reveal cut from the back wall, with a thin inset bronze rim.
+  const arch = new THREE.Shape()
+  arch.moveTo(-windowHalf,1.71)
+  arch.absarc(0,1.71,windowHalf,Math.PI,0,true)
+  arch.lineTo(windowHalf,2.83)
+  arch.lineTo(-windowHalf,2.83)
+  arch.closePath()
+  add(new THREE.ExtrudeGeometry(arch,{depth:.12,bevelEnabled:false,curveSegments:36})
+    .translate(0,0,back+.03),oak)
+  add(new THREE.TorusGeometry(windowHalf,.029,8,64,Math.PI).translate(0,1.71,back+.16),brass)
+  for(const x of [-windowHalf,windowHalf]) {
+    panel(.066,1.25,.23,x,1.105,back+.048,oak)
+    panel(.017,1.20,.03,x,1.115,back+.16,brass)
+  }
 
   // Preserve the photo's 2:1 aspect. The two wings meet the front elevation
   // at right angles with matching edge UVs, even at the widest orbit.
@@ -232,15 +337,18 @@ export function createSeminarRoom(campus: THREE.Texture) {
 
   for (const [group, materials] of batches) {
     for (const [material, parts] of materials) {
-      const geometry = mergeGeometries(parts)
+      const normalized = parts.map(g => g.index ? g.toNonIndexed() : g)
+      const geometry = mergeGeometries(normalized)
+      for (const item of normalized) item.dispose()
       group.add(new THREE.Mesh(geometry, material))
-      for (const part of parts) part.dispose()
+      for (const part of parts) if (part.index) part.dispose()
     }
   }
 
   function setNight(dark: boolean) {
     facade.color.set(dark ? '#405684' : '#f0f4f8')
     courtyard.color.set(dark ? '#30394f' : '#cdd3d7')
+    lighting.emissiveIntensity = dark ? .42 : .07
     windows.visible = dark
     glass.opacity = dark ? .17 : .12
     light.emissiveIntensity = dark ? 1.85 : 1.15

@@ -1,10 +1,15 @@
-智晤圆桌 · 共享研讨室
+智晤圆桌 · 校园创新工坊
 
-统一白色人物由本项目使用 Blender 参数化生成，包含连续身体曲面、骨架、无五官头部与坐姿。
-人物构建脚本与源模型保存在 blender/，浏览器模型位于 public/models/white-person.glb。
-用户提供的白色人物图片仅作为造型参考，未作为贴图或外部模型使用。
-研讨室全景为本项目生成的美术素材。
+四套师生 GLB 来自项目提供的带骨骼人物模型。网页版本经过 Blender 网格简化、纹理压缩和动作适配。角色头像由这些模型渲染。人物素材不适用下方的展品授权。
 
+场景中的曲木椅、双翼飞机、机器人、相机和越野车来自 Scenario 发布的 Scenario 3D Collection。生成模型为 Hyper3D Rodin 系列。
+作者 Scenario
+来源 https://huggingface.co/datasets/scenario-labs/3d-collection
+授权 Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+项目对源资产进行了减面、纹理压缩、尺寸与朝向调整，并在新的室内布局中组合使用。逐件模型的版本、路径和校验值见 models/rodin-sources.json。
+
+历史白色人物与旧版手工画像使用 Blender 在本项目中构建。场景的圆桌、展柜、拱窗和室内装饰由项目绘制。
 模型使用 Google Draco 进行压缩，解码器随项目本地提供。
 Draco 来源 https://github.com/google/draco
 授权 Apache License 2.0，全文见 draco-apache-2.0.txt。

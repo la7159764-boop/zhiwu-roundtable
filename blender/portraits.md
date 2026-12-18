@@ -1,32 +1,36 @@
-# 智晤圆桌人物资产
+# 智晤圆桌人物与场景
 
-`portraits/` 目录内有 14 位学生和 23 位导师的独立 Blender 工程。每个文件含座位骨架、顶点着色网格、正交肖像相机、渐变背景和摄影棚灯光。打开文件后可在材质预览中查看服饰和五官，按 F12 渲染头像。
+## 当前网页使用的模型
 
-角色卡片从 `public/portraits/` 加载同名的 640 × 640 WebP。桌面端只请求已入席人物的 Draco 压缩 GLB。每人有一个网格、一个材质和 16 根骨骼。实际绘制使用原网格，光标拾取使用跟随骨骼的包围盒。解码失败时保留原有校园模型作为后备，无 WebGL 时使用同一人物的平面画像。
+四份输入均取自项目提供的 ZIP 内的 `base_basic_pbr.glb`。每个原始网格有 100 万个三角面。Blender 合并贴图接缝、清理孤立碎片、保留骨架和纹理，再输出 Draco 压缩的两档 GLB。移动端用 1024 像素颜色贴图，桌面端另有 1024 像素法线贴图和 2048 像素颜色贴图。人物姿势由运行时统一计算，不自动播放随包动作。
 
-## 房间和圆桌
+| 输入文件名前缀 | 用途 | 桌面端 | 手机端 |
+| --- | --- | --- | --- |
+| 0d6cdd | 女学生 | [student-f](../public/models/student-f.glb) | [student-f](../public/models/mobile/student-f.glb) |
+| 1a51d2 | 男学生 | [student-m](../public/models/student-m.glb) | [student-m](../public/models/mobile/student-m.glb) |
+| 152fff | 女导师 | [teacher-f](../public/models/teacher-f.glb) | [teacher-f](../public/models/mobile/teacher-f.glb) |
+| 263ff6 | 男导师 | [teacher-m](../public/models/teacher-m.glb) | [teacher-m](../public/models/mobile/teacher-m.glb) |
 
-手机和桌面共用 Three.js 房间。圆桌、椅子、人物、桌面道具和发言指示位于同一个旋转组。发言变化时，只旋转这个组，沿最短方向把发言人送到观察者对面。房间、窗景、灯光和相机都独立于桌子。用户仍可以手动环视。减少动态效果模式下圆桌直接对位。
+[人物配置表](../src/services/cast.json)把 14 位学生和 23 位导师映射到这四个模型。角色沿用各自的画像、姓名和声线。同一模型可由多位角色复用，每人独立控制姿态、服装色调和朝向。每张 640 × 640 WebP 头像由相应模型渲染。没有 WebGL 时使用这些头像。
 
-小屏和触控设备按需加载 `public/portraits/mobile/` 中的轻量 3D 模型。每人约 2.4 万个三角面，共用高精度版本的骨架。Blender 在导出时将局部环境遮蔽烘焙到顶点颜色。房间灯光仍在渲染时生效。只有 WebGL 不可用或基础骨架加载失败时才启用平面后备视图。
+[动作控制](../src/components/seminar/seating.ts)以椅子为局部坐标原点。邀请时人物迈步、侧移、屈膝和收椅，移除时先退椅起身，再转身离开。动作使用约 2 秒。支撑脚约束骨盆高度，双腿按各自大腿与小腿长度求解膝盖位置。启用系统的减少动态效果后立即落座或移除。发言轮换时桌面、道具和坐席共用旋转组，房间与摄影机保持独立。
 
-调整人物源文件后，在仓库根目录运行以下命令更新手机网格。末尾可加 `-- stu-research-eng teacher-research` 只处理指定人物。
+## 校园创新工坊
 
-```powershell
-& 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' -b --factory-startup --python-exit-code 1 -P blender/mobile_meshes.py
-```
+[场景资产](../public/models/rodin-studio.glb)包含 Scenario 发布的五件 Hyper3D Rodin 模型。曲木椅按座位实例化，飞机、相机、机器人和越野车固定在两侧展柜。室内结构、拱窗、展柜、灯光与地毯通过 Three.js 搭建，保留校园窗景。源资产、生成模型标识及 SHA-256 见[逐件来源](../public/models/rodin-sources.json)。Scenario 的资产按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 使用，改动和署名见[资源说明](../public/licenses/seminar-models.txt)。
 
-`node --test scripts/mobile-stage.test.mjs` 检查 2 至 6 人换席时物体相对位置、跨首尾旋转、连续切换与手动环视后的对位。
+## 重新导出
 
-## 重建
-
-在仓库根目录使用 Blender 5.3。脚本从既有的 `blender/white-person.blend` 读取骨架，使用 `portraits.py` 中的角色参数生成全身坐姿、发型、衣饰和五官。角色外观是为虚拟人设设计的风格化造型。
+现有 Git 资产可以直接启动。更换模型时，在仓库根目录使用 Blender 5.3 和四个输入压缩包。先设置环境变量 `CAST_ZIP_DIR` 指向压缩包所在目录。中间文件放在 Git 忽略的 `artifacts/seat/`。场景脚本可按校验值复用本地文件，缺失时从固定版本下载。
 
 ```powershell
 $blender = 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe'
-& $blender -b --factory-startup --python-exit-code 1 --python blender/portraits.py -- stu-research-eng T01_positioning
+& $blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P blender/campus_cast.py -- $env:CAST_ZIP_DIR
+& $blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P blender/cast_portraits.py
+& $blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P blender/rodin_studio.py
+node --test scripts/cast.test.mjs scripts/mobile-stage.test.mjs scripts/portraits.test.mjs
 ```
 
-省略末尾的角色键可重建全部人物。重建会覆盖选中人物的 .blend、.glb 和 .webp，请先保存手工修改。网页模型导出时骨架处于中性朝向，头像渲染时才转向肖像相机。保存的 .blend 使用相对渲染路径。
+## 旧版资产
 
-新增角色时同步更新 `src/services/avatars.ts` 中的映射。旧别名沿用对应人物，未知 ID 按角色类型稳定匹配现有造型。用 `node --test scripts/portraits.test.mjs` 校验源文件、实际解码后的面数、颜色、骨骼和头像映射。
+原来的独立 Blender 工程、16 骨骼网格和构建脚本仍保存在仓库。旧版 GLB 不打进当前发布包。若重新运行 `portraits.py`，它会覆盖同名缩略图，随后需要重新运行 `cast_portraits.py` 恢复当前头像。

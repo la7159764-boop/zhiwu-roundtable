@@ -1,6 +1,6 @@
 import { MathUtils, type Object3D } from 'three'
 import type { CharacterAction, CharacterEmotion } from '../../services/stageState'
-import type { WhitePersonRig } from './participant'
+import type { GestureControls } from './participant'
 
 // Angles are offsets from the seated rest pose, in radians.
 interface Pose {
@@ -54,7 +54,7 @@ export function samplePose(keys: Key[], time: number) {
   return pose
 }
 
-export interface Performer extends WhitePersonRig {
+export interface Performer extends GestureControls {
   cue: string
   since: number
   phase: number
