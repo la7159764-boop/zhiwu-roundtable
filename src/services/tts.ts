@@ -23,6 +23,8 @@ export const ttsState = reactive({
   autoSpeak: false,
   rateMultiplier: 1,
   voicesReady: false,
+  utterance: null as null | { key: string, role: string, text: string, rate: number, started: number, spoken: true },
+  boundary: null as null | { index: number, time: number },
 })
 
 let cachedVoices: SpeechSynthesisVoice[] = []
@@ -95,6 +97,8 @@ function sanitizeForSpeech(text: string): string {
 
 export function stopSpeech(): void {
   playGeneration++
+  ttsState.utterance = null
+  ttsState.boundary = null
   ttsState.speakingKey = null
   ttsState.speakingRoleId = null
   if (!hasSpeechApi) return
@@ -129,18 +133,21 @@ export function speakRoleText(
     utterance.pitch = style.pitch
     utterance.rate = style.rate
 
+    utterance.onboundary = event => {
+      if (ticket === playGeneration && ttsState.utterance) {
+        ttsState.boundary = {index:event.charIndex, time:performance.now()}
+      }
+    }
     utterance.onstart = () => {
       if (ticket !== playGeneration) return
+      ttsState.utterance = { key: String(ticket), role: roleId, text: clean, rate: style.rate, started: performance.now(), spoken: true }
       ttsState.speakingKey = key
       ttsState.speakingRoleId = roleId
     }
-    utterance.onend = () => {
+    utterance.onend = utterance.onerror = () => {
       if (ticket !== playGeneration) return
-      ttsState.speakingKey = null
-      ttsState.speakingRoleId = null
-    }
-    utterance.onerror = () => {
-      if (ticket !== playGeneration) return
+      ttsState.utterance = null
+      ttsState.boundary = null
       ttsState.speakingKey = null
       ttsState.speakingRoleId = null
     }
@@ -151,6 +158,8 @@ export function speakRoleText(
     return true
   } catch {
     if (ticket === playGeneration) {
+      ttsState.utterance = null
+      ttsState.boundary = null
       ttsState.speakingKey = null
       ttsState.speakingRoleId = null
     }

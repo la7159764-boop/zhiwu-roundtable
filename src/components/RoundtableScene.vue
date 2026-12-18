@@ -25,6 +25,7 @@ import { roomView, tableShot } from './seminar/camera'
 import { seatPosition, shortestYaw, Turntable } from './seminar/turntable'
 import { createCampusSkins } from './seminar/campusSkins'
 import { perform, type Performer } from './seminar/motion'
+import { createArticulation, poseFace } from './seminar/articulation'
 import { seatingDuration, leavingDuration } from './seminar/seating'
 import { createSeminarRoom } from './seminar/room'
 import '../styles/interview-stage.css'
@@ -185,6 +186,7 @@ interface CharacterRig extends Performer {
   baseRotY: number
   object: THREE.Group
   face: THREE.Group
+  expression: THREE.Vector4
   chair: THREE.Mesh
   contact: THREE.Mesh
   pose: ReturnType<ReturnType<typeof createCampusSkins>['createSeat']>['pose']
@@ -281,13 +283,36 @@ const anchor = new THREE.Vector3()
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const sky = new THREE.Color()
 
-let castReady = false
+const castReady = ref(false)
 let roomPanorama: THREE.Texture
 let campusTexture: THREE.Texture | null = null
 let architecture: ReturnType<typeof createSeminarRoom>
 let disposed = false
 const lightweight = window.matchMedia('(max-width: 959px), (pointer: coarse)').matches
 const campusSkins = createCampusSkins(lightweight)
+const speech = createArticulation()
+let lastSpokenTurn: string | undefined
+// Mobile captions live outside the canvas. Take the text from the shared
+// stage, including when a mentor is reading a previously selected turn.
+watch([() => ttsState.utterance, () => ttsState.speakingKey, () => stageState.speechBubble?.turnId,
+  () => props.sceneKey, () => stageState.visible, () => castReady.value], () => {
+  const bubble = stageState.speechBubble
+  const key = bubble ? props.sceneKey + '/' + bubble.turnId : undefined
+  if (key && key !== lastSpokenTurn) lastSpokenTurn = undefined
+  const voice = ttsState.utterance
+  if (!stageState.visible || !castReady.value || reducedMotion.matches) {
+    void speech.setSpeech()
+    return
+  }
+  if (ttsState.speakingKey) lastSpokenTurn = key
+  const source = voice ?? (bubble && key && key !== lastSpokenTurn ? {
+    key, role:bubble.roleId, text:bubble.text, rate:1, started:performance.now(), spoken:false,
+  } : undefined)
+  void speech.setSpeech(source).catch(error => console.warn('未能读取口型字典',error))
+})
+watch(() => ttsState.boundary, mark => {
+  if (mark) speech.boundary(mark.index,mark.time)
+})
 const speaker = computed(() => {
   if (props.cameraMode === 'role-inspect') return props.activeRoleId
   if (props.cameraMode !== 'meeting-focus' && props.cameraMode !== 'overview') return undefined
@@ -296,7 +321,7 @@ const speaker = computed(() => {
 })
 
 function followSpeaker(instant = false) {
-  if (!turntable || !controls || !castReady) return
+  if (!turntable || !controls || !castReady.value) return
   if (isUserDragging) {
     followAfterDrag = true
     return
@@ -864,10 +889,18 @@ function releaseSeat(rig: CharacterRig) {
   departing.delete(rig)
 }
 
+let renderedScene = ''
 function rebuildPeople() {
-  if (!peopleGroup || !castReady) return
+  if (!peopleGroup || !castReady.value) return
   const now = performance.now()
-  const immediate = reducedMotion.matches || !stageState.visible || document.hidden
+  // Opening an existing interview restores a single snapshot. Waiting for
+  // the outgoing group to walk away would leave an empty table in the replay.
+  const restore = renderedScene !== props.sceneKey && /^(replay|live|local):/.test(props.sceneKey)
+  renderedScene = props.sceneKey
+  const immediate = restore || reducedMotion.matches || !stageState.visible || document.hidden
+  if (immediate) {
+    for (const rig of departing.keys()) releaseSeat(rig)
+  }
   for (const [id, entry] of people) {
     if (props.roles.some(role => role.id === id && portraitKey(role) === entry.portrait)) continue
     people.delete(id)
@@ -887,8 +920,15 @@ function rebuildPeople() {
     const seated = people.get(role.id)
     if (seated) {
       const { seatPos, baseRotY } = seatPosition(index, props.roles.length)
+      if (immediate) {
+        seated.fromSeat = undefined
+        seated.group.rotation.y = baseRotY
+        seated.group.position.copy(seatPos)
+        seated.enteredAt = now-seatingDuration
+        placeAtSeat(seated, 1)
+      }
       if (!seatPos.equals(seated.seatPos)) {
-        seated.fromSeat = { yaw: seated.group.rotation.y, time: now + delay }
+        if (!immediate) seated.fromSeat = { yaw: seated.group.rotation.y, time: now + delay }
         seated.seatPos.copy(seatPos)
         seated.baseRotY = baseRotY
       }
@@ -1305,7 +1345,10 @@ function animate(time: number) {
   for (const [rig, exit] of departing) {
     const progress = reducedMotion.matches ? 0 : exit.progress - (time-exit.time)/leavingDuration
     if (progress <= 0) releaseSeat(rig)
-    else placeAtSeat(rig, progress, exit.progress >= .49)
+    else {
+      rig.expression.set(0,0,0,0)
+      placeAtSeat(rig, progress, exit.progress >= .49)
+    }
   }
 
   for (const [roleId, rig] of people) {
@@ -1359,6 +1402,8 @@ function animate(time: number) {
       targetYaw = Math.sin(tSec * 0.55 + rig.phase) * 0.16
     }
 
+    poseFace(rig.expression, speech.sample(roleId,time), emotion, rig.phase, time, delta,
+      reducedMotion.matches || rig.progress < .86)
     const motionTurn = props.turnId ?? props.speechBubble?.turnId ?? props.sceneKey
     perform(rig, action, emotion, motionTurn, targetYaw, time, delta, reducedMotion.matches)
     placeAtSeat(rig, reducedMotion.matches ? 1 : THREE.MathUtils.clamp((time-rig.enteredAt)/seatingDuration, 0, 1))
@@ -1511,6 +1556,8 @@ onMounted(async () => {
     return showFallback()
   }
 
+  // Decode the four bodies while the room, controls and lights are built.
+  const studioReady = campusSkins.prepare()
   scene = new THREE.Scene()
   const loader = new THREE.TextureLoader()
   roomPanorama = loader.load(roomURL)
@@ -1598,7 +1645,7 @@ onMounted(async () => {
   frameId = requestAnimationFrame(animate)
 
   try {
-    const studio = await campusSkins.prepare()
+    const studio = await studioReady
     if (disposed) return
     architecture.room.add(studio)
     const footprints: Record<string, [number,number]> = {
@@ -1615,10 +1662,13 @@ onMounted(async () => {
       shade.position.y += .002
       architecture.room.add(shade)
     }
-    castReady = true
+    castReady.value = true
     rebuildPeople()
-    stageState.ready = true
     followSpeaker(true)
+    // Do not reveal a blank canvas while the first character shader is compiling.
+    requestAnimationFrame(() => {
+      if (!disposed) stageState.ready = true
+    })
   } catch (error) {
     if (!disposed) {
       cancelAnimationFrame(frameId)
@@ -1634,7 +1684,7 @@ watch(isDarkTheme, (dark) => {
   applySceneTheme(dark)
 })
 
-watch(() => props.roles, () => {
+watch([() => props.roles, () => props.sceneKey], () => {
   if (webglFallback.value) return
   rebuildPeople()
   followSpeaker()
@@ -1663,6 +1713,7 @@ watch(() => props.flyInToken, (val, prev) => {
 
 onUnmounted(() => {
   disposed = true
+  stageState.ready = false
   cancelAnimationFrame(frameId)
   resizeObserver?.disconnect()
   if (controls) {

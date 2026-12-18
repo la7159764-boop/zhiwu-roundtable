@@ -51,19 +51,24 @@ const showBottomNav = computed(() => {
 
 const serverHealthy = computed(() => Boolean(isServerMode.value && serverModeState.serverInfo?.model.healthy))
 
+const viewingMode = computed(() => {
+  if (route.params.mode === 'replay') return '案例回放'
+  if (route.params.mode === 'local') return '本地演示'
+  return ''
+})
+
 const modeBadgeLabel = computed(() => {
+  if (viewingMode.value) return viewingMode.value
   if (!isServerMode.value) return '本地演示'
   if (serverHealthy.value) {
     const shortModel = formatServerModelShort(serverModeState.serverInfo?.model.modelId)
     return shortModel === '在线' ? '已连服务' : `已连服务 · ${shortModel}`
   }
-  return '在线服务'
+  return '服务未连接'
 })
 
-const mobileModeShortLabel = computed(() => {
-  if (!isServerMode.value) return '本地演示'
-  return serverHealthy.value ? '已连服务' : '在线服务'
-})
+const mobileModeShortLabel = computed(() => serverHealthy.value && !viewingMode.value
+  ? '已连服务' : modeBadgeLabel.value)
 
 async function handleEnterFromIntro() {
   if (route.name !== 'setup') await router.replace({ name: 'setup' })
@@ -217,8 +222,8 @@ watch(
             <span
               class="mode-status-dot"
               :class="{
-                'is-green': serverHealthy,
-                'is-blue': isServerMode && !serverHealthy,
+                'is-green': serverHealthy && !viewingMode,
+                'is-blue': isServerMode && !serverHealthy && !viewingMode,
               }"
               aria-hidden="true"
             />
@@ -298,7 +303,7 @@ watch(
             'is-active': serverModeState.drawerOpen,
             'is-server-on': isServerMode,
           }"
-          :aria-label="isServerMode ? '在线服务与档案设置' : '本地演示与服务设置'"
+          :aria-label="mobileModeShortLabel + '，打开服务设置'"
           @click="openServerModeDrawer"
         >
           <AppIcon :icon="Server" />
@@ -306,8 +311,8 @@ watch(
           <span
             class="server-nav-dot"
             :class="{
-              'is-green': serverHealthy,
-              'is-blue': isServerMode && !serverHealthy,
+              'is-green': serverHealthy && !viewingMode,
+              'is-blue': isServerMode && !serverHealthy && !viewingMode,
             }"
             aria-hidden="true"
           />

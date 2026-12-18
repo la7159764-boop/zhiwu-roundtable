@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import type { Evidence, InterviewConfig, RoleSnapshot, SessionResult, SessionSnapshot, Turn } from '../domain/interview'
 import { readExport } from '../domain/validateInterview'
+import { replayHeadlines } from './replayHeadlines'
 import plan01 from './replay/cases/plan-01.json'
 
 export interface ReplayCase {
@@ -864,6 +865,9 @@ export const replayCases: ReplayCase[] = [
 
 // An example with a portal link is not an authenticated quotation.
 for (const item of replayCases) {
+  for (const snapshot of item.snapshots) {
+    for (const turn of snapshot.turns) turn.headline ??= replayHeadlines[turn.id]
+  }
   for (const e of [...item.evidence, ...item.result.evidenceIndex]) e.provenance = 'example'
   for (const rec of item.result.recommendations) {
     if (rec.kind === 'fact') rec.kind = 'role_opinion'

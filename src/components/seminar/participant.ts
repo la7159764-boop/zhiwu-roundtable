@@ -1,5 +1,6 @@
 import { Euler, Group, MathUtils, MeshStandardMaterial, Object3D, Quaternion, SkinnedMesh, Sphere, Vector3 } from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
+import { bindFace } from './face'
 import { joint, seatPath, solveKnee, strideFoot, turnOffset } from './seating'
 
 // Gesture curves live in the seated person's coordinate system. Each imported
@@ -26,19 +27,7 @@ export function createParticipant(template: Group, model: string, cloth: number[
   }
   const material = mesh.material.clone()
   mesh.material = material
-  // Mask by rest position and albedo so cuffs, skin and shirt collars keep
-  // their original colours when multiple mentors share one mesh.
-  material.onBeforeCompile = shader => {
-    shader.uniforms.clothTint = { value: new Vector3().fromArray(cloth) }
-    shader.uniforms.darkSuit = { value: model === 'teacher-m' ? 1 : 0 }
-    shader.vertexShader = 'varying float garment;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>', '#include <begin_vertex>\n garment = smoothstep(.91,1.05,position.y)*(1.-smoothstep(1.512,1.577,position.y));')
-    shader.fragmentShader = 'varying float garment; uniform vec3 clothTint; uniform float darkSuit;\n'
-      + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-        float mask = 1. - darkSuit * smoothstep(.025,.16,diffuseColor.r);
-        mask *= 1. - smoothstep(.035,.10,diffuseColor.r - diffuseColor.b);
-        diffuseColor.rgb *= mix(vec3(1.),clothTint,garment * mask);`)
-  }
+  const expression = bindFace(material,model,cloth)
   material.envMapIntensity = .74
   mesh.castShadow = mesh.receiveShadow = true
   mesh.frustumCulled = false
@@ -174,5 +163,5 @@ export function createParticipant(template: Group, model: string, cloth: number[
     return path
   }
 
-  return { ...gestures, object, face, grip, pose }
+  return { ...gestures, object, face, grip, pose, expression }
 }

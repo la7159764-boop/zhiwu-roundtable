@@ -600,10 +600,7 @@ function cycleTtsRate() {
 function cyclePlaybackSpeed() {
   const idx = SPEED_OPTIONS.findIndex((s) => s > playbackSpeed.value)
   playbackSpeed.value = idx >= 0 ? SPEED_OPTIONS[idx] : SPEED_OPTIONS[0]
-  if (playing.value) {
-    pause()
-    void play()
-  }
+  if (playing.value) scheduleAdvance()
 }
 
 function playbackIntervalMs() {
@@ -611,7 +608,8 @@ function playbackIntervalMs() {
 }
 
 function pause() {
-  if (timer !== undefined) window.clearInterval(timer)
+  if (playing.value && ttsState.autoSpeak && !completed.value) stopSpeech()
+  if (timer !== undefined) window.clearTimeout(timer)
   timer = undefined
   playing.value = false
 }
@@ -623,6 +621,22 @@ function advance() {
   if (completed.value) pause()
 }
 
+function scheduleAdvance() {
+  if (timer !== undefined) window.clearTimeout(timer)
+  if (!playing.value) return
+  timer = window.setTimeout(waitForSpeech, playbackIntervalMs())
+}
+
+function waitForSpeech() {
+  if (!playing.value) return
+  if (ttsState.speakingKey) {
+    timer = window.setTimeout(waitForSpeech, 180)
+  } else {
+    advance()
+    scheduleAdvance()
+  }
+}
+
 async function play() {
   if (playing.value || completed.value) return
   selectedTurn.value = undefined
@@ -630,11 +644,12 @@ async function play() {
   advance()
   if (completed.value) return
   playing.value = true
-  timer = window.setInterval(advance, playbackIntervalMs())
+  scheduleAdvance()
 }
 
 async function step() {
   pause()
+  stopSpeech()
   selectedTurn.value = undefined
   if (route.hash) await router.replace({ hash: '' })
   advance()
@@ -1030,20 +1045,22 @@ onUnmounted(() => {
             class="iv-hud-btn"
             :class="{ 'is-active': ttsState.autoSpeak }"
             :aria-pressed="ttsState.autoSpeak"
-            title="开启后，新话轮到达时自动使用对应导师差异化声线朗读"
+            aria-label="自动朗读新发言"
+            title="自动朗读新发言"
             @click="setAutoSpeak(!ttsState.autoSpeak)"
           >
             <AppIcon :icon="ttsState.autoSpeak ? VolumeHigh : VolumeMute" />
-            <span>{{ ttsState.autoSpeak ? '声线连播开' : '声线播报' }}</span>
+            <span class="iv-auto-label">{{ ttsState.autoSpeak ? '朗读已开' : '自动朗读' }}</span>
           </button>
 
           <button
             type="button"
             class="iv-hud-btn is-compact"
-            title="切换语音播报倍速"
+            :aria-label="'朗读语速 ' + ttsState.rateMultiplier + ' 倍，点击切换'"
+            title="切换朗读语速"
             @click="cycleTtsRate"
           >
-            <span>{{ ttsState.rateMultiplier }}x</span>
+            <span>语速 {{ ttsState.rateMultiplier }}×</span>
           </button>
 
           <button
@@ -1054,7 +1071,7 @@ onUnmounted(() => {
             @click="stopSpeech"
           >
             <AppIcon :icon="Stop" />
-            <span>{{ activeSpeakingRoleName || '停止' }}</span>
+            <span class="iv-auto-label">{{ activeSpeakingRoleName || '停止' }}</span>
           </button>
         </div>
       </div>
@@ -1929,10 +1946,11 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="ppc-glass-chip meeting-icon-chip"
+                  :aria-label="'演示速度 ' + playbackSpeed + ' 倍，点击切换'"
                   title="切换演示倍速"
                   @click="cyclePlaybackSpeed"
                 >
-                  <span>{{ playbackSpeed }}x</span>
+                  <span>{{ playbackSpeed }}×</span>
                 </button>
                 <button
                   type="button"
@@ -2119,8 +2137,8 @@ onUnmounted(() => {
               <AppIcon :icon="SkipNext" />
               <span>下一条</span>
             </button>
-            <button type="button" class="ppc-glass-chip meeting-icon-chip" @click="cyclePlaybackSpeed">
-              <span>{{ playbackSpeed }}x</span>
+            <button type="button" class="ppc-glass-chip meeting-icon-chip" :aria-label="'演示速度 ' + playbackSpeed + ' 倍，点击切换'" @click="cyclePlaybackSpeed">
+              <span>{{ playbackSpeed }}×</span>
             </button>
             <button type="button" class="ppc-glass-chip meeting-icon-chip" aria-label="重新开始" @click="restart">
               <AppIcon :icon="Refresh" />

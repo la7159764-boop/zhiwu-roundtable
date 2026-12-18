@@ -311,6 +311,21 @@
   .iv-stage-hud { flex-wrap: nowrap; }
   .iv-case-switcher { flex: 1; }
   .iv-case-pill { flex: 0 0 auto; }
+  .iv-stage-hud:has(.iv-case-switcher) { gap: 5px; padding: 5px 7px !important; }
+  .iv-case-switcher { gap: 3px; }
+  .iv-case-switcher .iv-case-pill { padding-inline: 8px; height: 32px; }
+  .iv-case-switcher .iv-case-idx,
+  .iv-stage-hud:has(.iv-case-switcher) .iv-auto-label { display: none; }
+  .iv-stage-hud .iv-tts-controls { gap: 3px; }
+  .iv-stage-hud .iv-hud-btn { min-width: 32px; height: 32px; padding-inline: 6px; justify-content: center; }
+  .iv-stage-hud .iv-hud-btn.is-compact { padding-inline: 6px; }
+  .iv-stage-hud .iv-hud-btn .reicon-frame { width: 17px; height: 17px; }
+}
+@media (max-width: 369px) {
+  .iv-case-switcher .iv-case-pill { padding-inline: 5px; font-size: 11.5px; }
+  .iv-stage-hud .iv-hud-btn.is-compact { padding-inline: 3px; }
+  .iv-stage-hud .iv-auto-label { display: none; }
+  .iv-stage-hud:has(.is-speaking-now) .iv-case-pill { padding-inline: 3px; }
 }
 
 .iv-case-switcher::-webkit-scrollbar {

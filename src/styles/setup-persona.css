@@ -3,6 +3,24 @@
    Scoped exclusively to Phase 2 Setup components; consumes Phase 1 theme tokens
    ========================================================================== */
 
+.sp-setup-sheet .sp-persona-heading {
+  align-items: center;
+  gap: 6px;
+}
+.sp-persona-heading .setup-sheet-title { flex: 1; }
+.sp-persona-heading .sp-write-own {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+@media (max-width: 440px) {
+  .sp-persona-heading .sp-recompute-btn { padding-inline: 8px; }
+}
+@media (max-width: 359px) {
+  .sp-persona-heading .sp-recompute-btn { padding-inline: 6px; }
+  .sp-persona-heading .sp-recompute-btn .reicon-frame { display: none; }
+}
+
 /* Shared Sheet Enhancements */
 .setup-guided-sheet.liquid-glass-sheet.sp-setup-sheet {
   display: flex;
@@ -54,8 +72,23 @@
     padding: 14px 14px 28px;
   }
 
-  .sp-cases-section {
-    order: 1;
+  .sp-setup-sheet[data-step='student'] {
+    gap: 10px;
+  }
+
+  .sp-cases-section .sp-case-card {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+
+  .sp-setup-sheet .sp-cases-section {
+    gap: 4px;
+    padding: 5px;
+  }
+
+  .sp-student-wrap > .meta-text {
+    margin: 0;
+    font-size: 12px;
   }
 
   .sp-setup-sheet .sp-step-subtitle {
@@ -165,138 +198,57 @@
   flex-shrink: 0;
 }
 
-/* Curated Deep Cases Quick Entry Strip */
+/* All three examples stay visible without horizontal scrolling. */
 .sp-cases-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 18px;
-  background: var(--glass-bg-subtle);
-  border: 1px solid var(--line);
-}
-
-.sp-cases-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1.3fr 1fr 1fr;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 7px;
+  padding: 6px 8px;
+  border-block: 1px solid var(--line);
 }
 
 .sp-cases-title {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--text);
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .sp-cases-title .reicon-frame {
-  width: 18px;
-  height: 18px;
+  width: 15px;
+  height: 15px;
   color: var(--accent);
-}
-
-.sp-cases-sub {
-  font-size: 11.5px;
-  color: var(--text-secondary);
-}
-
-.sp-cases-strip {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding-bottom: 2px;
-  scrollbar-width: none;
-  scroll-snap-type: x proximity;
-}
-
-.sp-cases-strip::-webkit-scrollbar {
-  display: none;
 }
 
 .sp-case-card {
-  flex: 0 0 218px;
-  scroll-snap-align: start;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 9px 11px;
-  border-radius: 14px;
-  border: 1px solid var(--line);
-  background: var(--glass-bg-strong);
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 160ms ease, transform 160ms ease, background-color 160ms ease;
-}
-
-.sp-case-card:hover {
-  border-color: var(--accent-border);
-  transform: translateY(-1px);
-  background: var(--bg-elevated);
-}
-
-.sp-case-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.sp-case-persona {
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sp-case-play {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 7px 2px 5px;
-  border-radius: 999px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 1px solid var(--accent-border);
+  border-radius: 12px;
   background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 10.5px;
+  color: color-mix(in srgb, var(--accent) 78%, var(--text));
+  white-space: nowrap;
+  font-size: 13px;
   font-weight: 600;
-  flex-shrink: 0;
+  cursor: pointer;
 }
 
-.sp-case-play .reicon-frame {
-  width: 14px;
-  height: 14px;
+.sp-case-card:hover,
+.sp-case-card:focus-visible {
+  color: white;
+  background: var(--accent);
 }
 
-.sp-case-title {
-  font-size: 12.5px;
-  font-weight: 700;
-  line-height: 1.35;
-  color: var(--text);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.sp-case-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.sp-case-tag {
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-size: 10px;
-  font-weight: 500;
+@media (max-width: 359px) {
+  .sp-cases-title .reicon-frame,
+  .sp-stepper .sp-step-sep { display: none; }
+  .sp-setup-sheet .sp-stepper { gap: 3px; padding-inline: 3px; }
+  .sp-stepper .sp-step-pill { gap: 3px; padding-inline: 2px; font-size: 12px; }
+  .sp-setup-sheet .sp-cases-section { padding-inline: 0; gap: 3px; }
 }
 
 /* Applied Reference Persona Banner */
@@ -990,35 +942,6 @@
 }
 
 /* Custom Student Input Mode */
-.student-custom-bar.sp-custom-trigger {
-  position: relative;
-  z-index: 2;
-  height: auto;
-  min-height: 48px;
-  padding: 11px 14px;
-  gap: 10px;
-  margin-bottom: 4px;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.4;
-  text-align: left;
-  color: var(--text);
-  background: var(--chip-bg);
-  border: 1px solid var(--line);
-}
-
-.student-custom-bar.sp-custom-trigger:hover {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.student-custom-bar.sp-custom-trigger .student-custom-placeholder {
-  flex: 1;
-  min-width: 0;
-  color: inherit;
-}
-
 .sp-custom-panel {
   display: flex;
   flex-direction: column;

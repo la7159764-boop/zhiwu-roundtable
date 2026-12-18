@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  Compass,
   Layers,
   Pen,
   Play,
@@ -606,6 +605,8 @@ function confirmPersona(persona?: StudentPersona) {
 }
 
 function openCustomStudentInput() {
+  stopSpeech()
+  expandedPersonaId.value = ''
   customStudentMode.value = true
   recomputeStudentMatches(false, false)
 }
@@ -1027,38 +1028,20 @@ onUnmounted(() => {
 
     <!-- STEP 1: Student Persona + Smart Matching + Curated Deep Cases -->
     <template v-if="step === 'student'">
-      <!-- Curated Deep Replay Cases Quick Bar -->
-      <div class="sp-cases-section">
-        <div class="sp-cases-head">
-          <span class="sp-cases-title">
-            <AppIcon :icon="Compass" />
-            <span>精选深度案例体验</span>
-          </span>
-          <span class="sp-cases-sub">一键观摩不同画像触发的多导师交锋</span>
-        </div>
-        <div class="sp-cases-strip" role="list" aria-label="精选深度圆桌案例">
-          <button
-            v-for="item in replayCases"
-            :key="item.snapshots[0].id"
-            type="button"
-            role="listitem"
-            class="sp-case-card"
-            @click="openCuratedReplay(item)"
-          >
-            <div class="sp-case-top">
-              <span class="sp-case-persona">{{ item.highlightPersona || '深度圆桌' }}</span>
-              <span class="sp-case-play">
-                <AppIcon :icon="Play" />
-                <span>体验</span>
-              </span>
-            </div>
-            <strong class="sp-case-title">{{ item.title }}</strong>
-            <div v-if="item.tags?.length" class="sp-case-tags">
-              <span v-for="tag in item.tags.slice(0, 3)" :key="tag" class="sp-case-tag">{{ tag }}</span>
-            </div>
-          </button>
-        </div>
-      </div>
+      <nav class="sp-cases-section" aria-label="精选案例回放">
+        <span class="sp-cases-title"><AppIcon :icon="Play" />看案例</span>
+        <button
+          v-for="item in replayCases"
+          :key="item.snapshots[0].id"
+          type="button"
+          class="sp-case-card"
+          :aria-label="'回放' + item.title"
+          :title="item.title"
+          @click="openCuratedReplay(item)"
+        >
+          {{ item.tags?.[0] || item.title }}
+        </button>
+      </nav>
 
       <!-- Applied Reference Persona Toast Banner (from ServerModeDrawer) -->
       <Transition name="fade-slide">
@@ -1083,26 +1066,26 @@ onUnmounted(() => {
         </div>
       </Transition>
 
-      <div class="setup-sheet-head sp-step-head">
-        <div class="sp-step-head-copy">
-          <h1 class="setup-sheet-title">选择与你相似的学生画像</h1>
-          <p class="sp-step-subtitle">点击任意画像查看第一人称自述与匹配理由，或直接填写个人情况</p>
-        </div>
+      <div v-if="!customStudentMode" class="setup-sheet-head sp-step-head sp-persona-heading">
+        <h1 class="setup-sheet-title">选择学生画像</h1>
+        <button type="button" class="sp-recompute-btn sp-write-own" @click="openCustomStudentInput">
+          <span>自己填写</span>
+        </button>
         <button
           type="button"
           class="sp-recompute-btn"
           @click="recomputeStudentMatches(true, true)"
         >
           <AppIcon :icon="Refresh" />
-          <span>重算相似画像</span>
+          <span>重新匹配</span>
         </button>
       </div>
 
       <p v-if="matchRefreshedHint" class="sp-inline-ok" role="status">{{ matchRefreshedHint }}</p>
 
       <div class="student-grid-wrap sp-student-wrap">
-        <p class="meta-text">推荐分综合专业、年级、可用时间和议题，仅用于排序，不代表准确率。</p>
-        <StudentAccordion
+        <p v-if="!customStudentMode" class="meta-text">推荐分仅用于排序，点开画像查看理由。</p>
+        <StudentAccordion v-if="!customStudentMode"
           :personas="displayedPersonas"
           :active-id="expandedPersonaId"
           :similarity-map="personaSimilarity"
@@ -1111,23 +1094,8 @@ onUnmounted(() => {
           @confirm="confirmPersona"
         />
 
-        <!-- Compact Entry Bar to Open Custom Student Persona -->
-        <div class="smooth-collapse" :class="{ 'is-open': !customStudentMode }">
-          <div class="smooth-collapse-inner">
-            <button
-              type="button"
-              class="student-custom-bar sp-custom-trigger"
-              :tabindex="customStudentMode ? -1 : 0"
-              @click="openCustomStudentInput"
-            >
-              <span class="student-custom-placeholder">找不到完全一样的？点此输入你的专业、学时与困惑</span>
-              <AppIcon :icon="ArrowRight" />
-            </button>
-          </div>
-        </div>
-
         <!-- Expanded Custom Student Persona Panel (with live self-intro & return button) -->
-        <div class="smooth-collapse" :class="{ 'is-open': customStudentMode }">
+        <div v-if="customStudentMode" class="smooth-collapse is-open">
           <div class="smooth-collapse-inner">
             <div class="student-custom-expanded sp-custom-panel">
               <div class="sp-custom-panel-head">
@@ -1145,7 +1113,7 @@ onUnmounted(() => {
               <!-- Live First-Person Self-Introduction Preview -->
               <div class="sp-custom-intro-card">
                 <div class="sp-custom-intro-head">
-                  <span class="sp-intro-kicker">实时生成的画像自述预览</span>
+                  <span class="sp-intro-kicker">我的自述</span>
                   <button
                     v-if="ttsState.supported"
                     type="button"
@@ -1170,7 +1138,7 @@ onUnmounted(() => {
               <div>
                 <LiquidComposer
                   v-model="customBackground"
-                  placeholder="补充你的绩点、已修课程、项目经历或顾虑（选填，选好下方标签即可直接进入选导师）…"
+                  placeholder="补充课程、项目经历或具体困惑（选填）"
                   submit-aria-label="确认自定义画像并进入选导师"
                   :allow-empty-submit="true"
                   :rows="2"

@@ -1,0 +1,58 @@
+import { Vector4, type MeshStandardMaterial } from 'three'
+
+// In rest-space metres on the four PBR actors: lip centre x/y, eye line,
+// and the near edge of the cheek mask. Both resolutions use the same frame.
+const landmarks: Record<string, [number, number, number, number]> = {
+  'teacher-m': [.017, 1.688, 1.758, .055],
+  'teacher-f': [.008, 1.691, 1.758, .082],
+  'student-m': [.000, 1.668, 1.739, .046],
+  'student-f': [.006, 1.681, 1.753, .090],
+}
+
+// The original viseme names come from feature/model. Its deltas are indexed
+// against a different seated mesh, so use local falloff on the current mesh.
+// x: aperture, y: width, z: rounding/projection, w: lid closure.
+export function bindFace(material: MeshStandardMaterial, model: string, cloth: number[]) {
+  const expression = new Vector4(0, 0, 0, 0)
+  const reference = new Vector4(...landmarks[model])
+  material.onBeforeCompile = shader => {
+    shader.uniforms.clothTint = { value: cloth }
+    shader.uniforms.darkSuit = { value: model === 'teacher-m' ? 1 : 0 }
+    shader.uniforms.faceReference = { value: reference }
+    shader.uniforms.articulation = { value: expression }
+    const shared = 'uniform vec4 articulation; varying float garment; varying vec3 lip;\n'
+    shader.vertexShader = shared + 'uniform vec4 faceReference;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', `#include <begin_vertex>
+      garment = smoothstep(.91,1.05,position.y)*(1.-smoothstep(1.512,1.577,position.y));
+      vec2 d = position.xy - faceReference.xy;
+      float front = smoothstep(faceReference.w, faceReference.w+.022, position.z);
+      lip = vec3(d,front);
+      if (front > 0. && abs(d.x)<.085 && abs(d.y)<.12) {
+        float x = d.x / .035;
+        float contour = d.y - .003 * x*x;
+        float soft = front * (1. - smoothstep(.021,.057,abs(d.x)));
+        float lips = soft * (1. - smoothstep(.009,.028,abs(contour)));
+        float jaw = soft * smoothstep(-.096,-.042,d.y) * (1. - smoothstep(-.007,.005,contour));
+        transformed.y -= articulation.x * (.010*jaw + .002*lips);
+        transformed.x += articulation.y * lips * d.x * .24;
+        transformed.y += max(0.,articulation.y) * lips * abs(d.x) * .062;
+        transformed.z += .0048*articulation.z*lips - .003*articulation.x*jaw;
+        float eyeY = position.y - faceReference.z;
+        float lid = front*(1.-smoothstep(.008,.024,abs(abs(d.x)-.037)))
+                    *(1.-smoothstep(.004,.016,abs(eyeY)));
+        transformed.y -= (eyeY+.001) * .77 * articulation.w * lid;
+      }`)
+    shader.fragmentShader = shared + 'uniform vec3 clothTint; uniform float darkSuit;\n'
+      + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        float mask = 1. - darkSuit * smoothstep(.025,.16,diffuseColor.r);
+        mask *= 1. - smoothstep(.035,.10,diffuseColor.r - diffuseColor.b);
+        diffuseColor.rgb *= mix(vec3(1.),clothTint,garment * mask);
+        // The source has sealed lips. Shade the newly exposed inner surface.
+        float edge = lip.x / .035;
+        vec2 mouth = vec2(lip.x / (.024-.008*articulation.z),
+                          (lip.y-.003*edge*edge) / max(.0001,.0043*articulation.x));
+        float opening = (1.-smoothstep(.58,1.,dot(mouth,mouth))) * smoothstep(.06,.36,articulation.x);
+        diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.050,.008,.013),opening*lip.z);`)
+  }
+  return expression
+}

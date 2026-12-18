@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { avatarImage } from '../services/avatars'
 import type { RoleSnapshot } from '../domain/interview'
 import {
   stageState,
@@ -111,6 +112,14 @@ function handleSelectRole(role: RoleSnapshot) {
       @dragleave="onDragLeave"
       @drop="onDrop"
     >
+      <Transition name="studio-reveal">
+        <div v-if="!stageState.ready" class="studio-loading" role="status">
+          <div class="studio-loading-faces" aria-hidden="true">
+            <img v-for="person in stageState.roles" :key="person.id" :src="avatarImage(person)" alt="" />
+          </div>
+          <span>正在布置圆桌…</span>
+        </div>
+      </Transition>
       <RoundtableScene
         :roles="stageState.roles"
         :turn-id="stageState.turnId"
@@ -136,6 +145,33 @@ function handleSelectRole(role: RoleSnapshot) {
 </template>
 
 <style scoped>
+.studio-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 14px;
+  pointer-events: none;
+  color: var(--text-secondary);
+  font-size: 13px;
+  background: var(--stage-backdrop);
+}
+.studio-loading-faces { display: flex; justify-content: center; }
+.studio-loading-faces img {
+  width: clamp(48px, 6vw, 88px);
+  height: auto;
+  aspect-ratio: 1;
+  border: 3px solid var(--bg-elevated);
+  border-radius: 50%;
+  box-shadow: var(--glass-shadow);
+}
+.studio-loading-faces img + img { margin-left: -12px; }
+@media (prefers-reduced-motion: no-preference) {
+  .studio-reveal-leave-active { transition: opacity 260ms ease; }
+  .studio-reveal-leave-to { opacity: 0; }
+}
 /* Keep the entire room between the fixed conversation tools and composer. */
 .persistent-roundtable.is-small-meeting {
   display: flex;
