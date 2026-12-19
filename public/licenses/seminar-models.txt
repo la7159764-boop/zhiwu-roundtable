@@ -16,6 +16,19 @@ The database was created with funding from NSF EIA-0196217.
 https://creativecommons.org/licenses/by/4.0/
 项目对源资产进行了减面、纹理压缩、尺寸与朝向调整，并在新的室内布局中组合使用。逐件模型的版本、路径和校验值见 models/rodin-sources.json。
 
+咨询室使用以下八套 Poly Haven 材质。原始贴图采用 CC0 1.0 Universal。
+授权说明 https://polyhaven.com/license
+许可全文 https://creativecommons.org/publicdomain/zero/1.0/legalcode
+oak_veneer_02  https://polyhaven.com/a/oak_veneer_02
+wool_boucle  https://polyhaven.com/a/wool_boucle
+walnut_veneer_02  https://polyhaven.com/a/walnut_veneer_02
+rough_linen  https://polyhaven.com/a/rough_linen
+poly_wool_herringbone  https://polyhaven.com/a/poly_wool_herringbone
+plastered_wall  https://polyhaven.com/a/plastered_wall
+floor_tiles_02  https://polyhaven.com/a/floor_tiles_02
+cotton_jersey  https://polyhaven.com/a/cotton_jersey
+项目将漫反射贴图嵌入 Blender 源场景并烘焙日夜光照。网页另用部分贴图制作桌面、地毯与服装纹理，经过调色、通道重组、缩放和 WebP 压缩。
+
 历史白色人物与旧版手工画像使用 Blender 在本项目中构建。场景的圆桌、展柜、拱窗和室内装饰由项目绘制。
 模型使用 Google Draco 进行压缩，解码器随项目本地提供。
 Draco 来源 https://github.com/google/draco

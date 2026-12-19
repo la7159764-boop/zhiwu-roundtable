@@ -21,6 +21,7 @@ import AppIcon from './AppIcon.vue'
 import SpeechBlocks from './SpeechBlocks.vue'
 import { roomView, tableShot } from './seminar/camera'
 import { seatPosition, shortestYaw, Turntable } from './seminar/turntable'
+import { surface } from './seminar/surface'
 import { createCampusSkins } from './seminar/campusSkins'
 import { perform, type Performer } from './seminar/motion'
 import { createArticulation, poseFace } from './seminar/articulation'
@@ -74,9 +75,8 @@ function canCreateWebGLContext(): boolean {
   try {
     const probe = document.createElement('canvas')
     const gl = probe.getContext('webgl2', { failIfMajorPerformanceCaveat: false })
-      || probe.getContext('webgl', { failIfMajorPerformanceCaveat: false })
     if (!gl) return false
-    const lose = (gl as WebGLRenderingContext).getExtension('WEBGL_lose_context')
+    const lose = gl.getExtension('WEBGL_lose_context')
     lose?.loseContext()
     return true
   } catch {
@@ -390,7 +390,6 @@ function setLineElement(id: string, element: unknown) {
 
 function applySceneTheme(dark: boolean) {
   if (!scene || !renderer) return
-  architecture.setNight(dark)
   sky.set(dark ? '#172b53' : '#88bded')
   scene.environmentIntensity = dark ? .24 : .48
   renderer.toneMappingExposure = dark ? .93 : 1.01
@@ -421,7 +420,7 @@ function createOakMaps() {
   const map = new THREE.CanvasTexture(c)
   map.colorSpace = THREE.SRGBColorSpace
   map.anisotropy = lightweight ? 2 : 6
-  const detail = new THREE.TextureLoader().load(path+'oak-detail-'+res+'.webp')
+  const { texture: detail, ready } = surface('oak-detail-'+res+'.webp', '#8093ff')
   detail.anisotropy = map.anisotropy
   function compass() {
     ctx.save()
@@ -448,24 +447,23 @@ function createOakMaps() {
     ctx.restore()
   }
   compass()
-  new THREE.ImageLoader().load(path+'oak-'+res+'.webp', image=>{
+  const colour = new THREE.ImageLoader().loadAsync(path+'oak-'+res+'.webp').then(image=>{
     if (disposed) return
     ctx.drawImage(image,0,0,ctxSize,ctxSize)
     compass()
     map.needsUpdate=true
-  })
-  return {map, detail}
+  }).catch(error => console.warn('使用备用桌面颜色', error))
+  return {map, detail, ready: Promise.all([ready, colour])}
 }
 
-function createRealisticTable(): THREE.Group {
+function createRealisticTable(oak: ReturnType<typeof createOakMaps>): THREE.Group {
   const group = new THREE.Group()
-  const oak = createOakMaps()
   const topMat = new THREE.MeshPhysicalMaterial({
     map: oak.map,
     bumpMap: oak.detail,
-    bumpScale: .00053,
+    bumpScale: .00032,
     roughnessMap: oak.detail,
-    roughness: .73,
+    roughness: .79,
     metalness: 0,
     clearcoat: .27,
     clearcoatRoughness: .19,
@@ -645,7 +643,7 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
 
   // Physical refractive water glass
   const glassCup = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.036, 0.031, 0.092, 24),
+    new THREE.CylinderGeometry(0.036, 0.031, 0.092, 48, 1, true),
     lightweight ? new THREE.MeshStandardMaterial({
       color: '#d7e9ed', transparent: true, opacity: .23, roughness: .11, envMapIntensity: 1.45, depthWrite:false,
     }) : new THREE.MeshPhysicalMaterial({
@@ -658,7 +656,7 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
       envMapIntensity: 1.4,
     }),
   )
-  glassCup.position.set(0.24, 0.829, 0.47)
+  glassCup.position.set(0.24, 0.833, 0.47)
   glassCup.material.onBeforeCompile = shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
       float grazing = pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),5.);
@@ -705,7 +703,7 @@ function disposeObject(root: THREE.Object3D) {
       for (const material of mats) {
         if (material instanceof THREE.MeshBasicMaterial && material.map && material.map !== softGlowTexture) material.map.dispose()
         if (material instanceof THREE.MeshStandardMaterial) {
-          for (const texture of [material.map, material.bumpMap, material.roughnessMap]) {
+          for (const texture of new Set([material.map, material.bumpMap, material.roughnessMap])) {
             if (texture && texture !== softGlowTexture && texture !== haloTexture) texture.dispose()
           }
         }
@@ -1093,7 +1091,7 @@ function startCinematicFlyIn() {
 }
 
 function updateLabels() {
-  if (!host.value || !camera) return
+  if (!host.value || !camera || !props.labelsVisible) return
   const width = host.value.clientWidth
   const height = host.value.clientHeight
   if (!width || !height) return
@@ -1465,8 +1463,11 @@ function animate(time: number) {
     renderer.shadowMap.needsUpdate = true
     lastShadowTime = time
   }
+  if (!castReady.value) return
   renderer.render(scene, renderCamera)
   updateLabels()
+  // A throttled mobile RAF may return before drawing the first complete frame.
+  if (!stageState.ready && !disposed) stageState.ready = true
 }
 
 function sizeRenderer(width: number, height: number) {
@@ -1476,7 +1477,7 @@ function sizeRenderer(width: number, height: number) {
 }
 
 function handleResize() {
-  if (!host.value || !renderer || !camera) return
+  if (disposed || !host.value || !renderer || !camera) return
   const width = host.value.clientWidth
   const height = host.value.clientHeight
   if (!width || !height) return
@@ -1535,6 +1536,14 @@ function onControlsEnd() {
   }
 }
 
+function onContextLost() {
+  if (disposed) return
+  // This component is persistent. Keep the roster and controls usable without
+  // asking a memory-constrained browser to rebuild the same resources.
+  releaseWebGL()
+  showFallback()
+}
+
 function showFallback() {
   webglFallback.value = true
   introSettled.value = true
@@ -1569,6 +1578,10 @@ onMounted(async () => {
   camera.updateProjectionMatrix()
 
   renderer.domElement.className = 'roundtable-canvas'
+  renderer.domElement.addEventListener('webglcontextlost', onContextLost)
+  // The only transmissive objects are the small water glasses. Keep the
+  // primary drawing buffer sharp and quarter the offscreen target area.
+  renderer.transmissionResolutionScale = .5
   sizeRenderer(width, height)
   renderer.shadowMap.enabled = !lightweight
   renderer.shadowMap.autoUpdate = false
@@ -1612,13 +1625,14 @@ onMounted(async () => {
   tableLight.position.set(0, 2.52, .35)
   scene.add(hemiLight, windowSunLight, faceLight, tableLight, bounce)
 
-  architecture = createSeminarRoom(scene,lightweight)
+  const oak = createOakMaps()
+  architecture = createSeminarRoom(scene, lightweight, applySceneTheme)
   scene.add(architecture.room)
-  turntable = new Turntable(createRealisticTable())
+  turntable = new Turntable(createRealisticTable(oak))
   peopleGroup = turntable.seats
   scene.add(turntable)
   initSceneEffects()
-  applySceneTheme(isDarkTheme.value)
+  architecture.setNight(isDarkTheme.value)
 
   renderer.domElement.addEventListener('pointerdown', onPointerDown)
   renderer.domElement.addEventListener('pointerup', onPointerUp)
@@ -1638,19 +1652,14 @@ onMounted(async () => {
   try {
     const shell = await shellReady
     if (disposed) return
-    await architecture.mount(shell)
+    await Promise.all([architecture.mount(shell), oak.ready])
     if (disposed) return
     castReady.value = true
     rebuildPeople()
     followSpeaker(true)
-    // Do not reveal a blank canvas while the first character shader is compiling.
-    requestAnimationFrame(() => {
-      if (!disposed) stageState.ready = true
-    })
   } catch (error) {
     if (!disposed) {
-      cancelAnimationFrame(frameId)
-      renderer.domElement.hidden = true
+      releaseWebGL()
       showFallback()
       console.warn('圆桌资源加载失败，已切换为平面画像', error)
     }
@@ -1659,7 +1668,7 @@ onMounted(async () => {
 
 watch(isDarkTheme, (dark) => {
   if (webglFallback.value) return
-  applySceneTheme(dark)
+  architecture?.setNight(dark)
 })
 
 watch([() => props.roles, () => props.sceneKey], () => {
@@ -1689,9 +1698,12 @@ watch(() => props.flyInToken, (val, prev) => {
   }
 })
 
-onUnmounted(() => {
+// The persistent stage can stay mounted for the entire session after a
+// failed model load. Stop pending downloads and release its GPU resources now.
+function releaseWebGL() {
+  if (disposed) return
   disposed = true
-  stageState.ready = false
+  castReady.value = false
   cancelAnimationFrame(frameId)
   resizeObserver?.disconnect()
   if (controls) {
@@ -1715,6 +1727,7 @@ onUnmounted(() => {
   campusSkins.dispose()
   architecture?.dispose()
   if (renderer) {
+    renderer.domElement.removeEventListener('webglcontextlost', onContextLost)
     renderer.domElement.removeEventListener('pointerdown', onPointerDown)
     renderer.domElement.removeEventListener('pointerup', onPointerUp)
     renderer.domElement.removeEventListener('pointermove', onPointerMove)
@@ -1726,6 +1739,11 @@ onUnmounted(() => {
   departing.clear()
   labelElements.clear()
   lineElements.clear()
+}
+
+onUnmounted(() => {
+  stageState.ready = false
+  releaseWebGL()
 })
 </script>
 
@@ -1982,7 +2000,7 @@ onUnmounted(() => {
     <!-- Native 3D WebGL Roundtable Overlays -->
     <template v-else>
       <div v-if="flyInActive" class="cinematic-flyin-vignette" aria-hidden="true" />
-      <svg class="roundtable-connectors" :class="{ 'is-settled': introSettled }" aria-hidden="true">
+      <svg v-show="labelsVisible" class="roundtable-connectors" :class="{ 'is-settled': introSettled }" aria-hidden="true">
         <line
           v-for="role in roles"
           :key="role.id"

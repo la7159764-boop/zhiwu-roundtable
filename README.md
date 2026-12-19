@@ -14,6 +14,8 @@
 
 四套带骨骼的人物模型供 37 个角色使用。场景的曲木椅使用 Scenario 的 Hyper3D Rodin 资产，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授权。详见[资产来源与调整记录](public/models/rodin-sources.json)。
 
+仓库已包含网页所需的场景和贴图。要重建桌面、地毯和衣料纹理，在仓库根目录安装 `python -m pip install "Pillow>=10"`，依次运行 `python blender/material_sources.py` 和 `python blender/pack_surfaces.py`。前者下载并校验八套 [Poly Haven CC0 材质](public/licenses/seminar-models.txt)，后者用 Pillow 打包 WebP。房间建模、日夜烘焙和反射图生成见[完整重建步骤](blender/office.md#重建咨询室)。
+
 ## 本地启动与真实联调
 
 需要 Node.js 22.12+、npm 和 Python 3.10+。在项目根目录安装前后端依赖：

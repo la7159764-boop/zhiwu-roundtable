@@ -1,4 +1,4 @@
-"""Cycles 360° directional radiance at 16 positions on the tabletop rim."""
+"""Cycles 360掳 directional radiance at 16 positions on the tabletop rim."""
 import bpy
 from math import pi,cos,sin
 from pathlib import Path
@@ -12,10 +12,20 @@ cam.data.panorama_type='EQUIRECTANGULAR'
 cam.rotation_euler=(pi/2,0,0)
 s.render.use_persistent_data=True
 prefs=bpy.context.preferences.addons['cycles'].preferences
-prefs.compute_device_type='OPTIX'
-prefs.refresh_devices()
-for d in prefs.devices: d.use=d.type=='OPTIX'
-s.cycles.device='GPU' if any(d.use for d in prefs.devices) else 'CPU'
+# A scene saved on a GPU workstation can be reopened on a CPU-only host.
+s.cycles.device='CPU'
+for backend in ('OPTIX', 'CUDA'):
+    try:
+        prefs.compute_device_type=backend
+        prefs.refresh_devices()
+    except (TypeError, ValueError, RuntimeError):
+        continue
+    if any(d.type==backend for d in prefs.devices):
+        for d in prefs.devices:
+            d.use=d.type==backend
+        s.cycles.device='GPU'
+        break
+print('Cycles device:', backend if s.cycles.device=='GPU' else 'CPU', flush=True)
 bpy.ops.mesh.primitive_plane_add(size=2,location=(0,33,2.5),rotation=(pi/2,0,0))
 card=bpy.context.object
 card.scale=(21,10.5,1)

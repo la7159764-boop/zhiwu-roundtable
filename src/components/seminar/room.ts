@@ -1,7 +1,7 @@
 import * as THREE from 'three'
+import { surface } from './surface'
 
-function studioRug() {
-  const map=new THREE.TextureLoader().load(import.meta.env.BASE_URL+'surfaces/rug.webp')
+function studioRug(map: THREE.Texture) {
   map.wrapS=map.wrapT=THREE.RepeatWrapping
   map.repeat.set(5,5)
   const mesh=new THREE.RingGeometry(0,1.82,96,42).rotateX(-Math.PI/2)
@@ -14,7 +14,7 @@ function studioRug() {
   }
   mesh.setAttribute('color',new THREE.BufferAttribute(colors,3))
   const textile=new THREE.MeshStandardMaterial({
-    map,color:'#53787b',vertexColors:true,roughness:1,bumpMap:map,bumpScale:.0032,
+    map,color:'#53787b',vertexColors:true,roughness:1,bumpMap:map,bumpScale:.0015,
   })
   textile.onBeforeCompile = shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
@@ -34,7 +34,7 @@ const base = import.meta.env.BASE_URL + 'office/'
 
 // Real geometry handles occlusion and camera motion. Its UVs address the
 // direct light, colour bleeding and shadows traced offline by Blender.
-export function createSeminarRoom(scene: THREE.Scene, small: boolean) {
+export function createSeminarRoom(scene: THREE.Scene, small: boolean, commitLighting: (dark: boolean) => void) {
   const room = new THREE.Group()
   room.name = 'ConsultationOffice'
   const loader = new THREE.TextureLoader()
@@ -77,7 +77,8 @@ export function createSeminarRoom(scene: THREE.Scene, small: boolean) {
       #include <opaque_fragment>`)
   }
   room.add(pane)
-  const carpet = studioRug()
+  const rug = surface('rug.webp', '#80a76d')
+  const carpet = studioRug(rug.texture)
   carpet.position.y = .001
   carpet.receiveShadow = true
   room.add(carpet)
@@ -89,12 +90,19 @@ export function createSeminarRoom(scene: THREE.Scene, small: boolean) {
   }
 
   function setNight(dark:boolean) {
-    if (dark === darkMode) return
+    if (closed || dark === darkMode) return
     darkMode = dark
     const ticket = ++generation
     const name = dark?'night':'day'
     const files = [name+(small?'-small':''),name+'-probe',name+'-views']
-    ready = Promise.all(files.map(file=>loader.loadAsync(base+file+'.webp'))).then(next=>{
+    ready = Promise.allSettled(files.map(file => loader.loadAsync(base + file + '.webp'))).then(results => {
+      const next: THREE.Texture[] = []
+      for (const result of results) if (result.status === 'fulfilled') next.push(result.value)
+      const failed = results.find(result => result.status === 'rejected')
+      if (failed) {
+        next.forEach(t => t.dispose())
+        throw failed.reason
+      }
       if (closed || ticket!==generation) {
         next.forEach(t=>t.dispose())
         return
@@ -116,6 +124,7 @@ export function createSeminarRoom(scene: THREE.Scene, small: boolean) {
       loaded.value=1
       maps.forEach(t=>t.dispose())
       maps=next
+      commitLighting(dark)
     }).catch(error=>{
       if (!closed && ticket===generation) {
         darkMode=undefined
@@ -128,7 +137,7 @@ export function createSeminarRoom(scene: THREE.Scene, small: boolean) {
     let target: Promise<void>
     do {
       target = ready
-      await Promise.all([target,campus])
+      await Promise.all([target,campus,rug.ready])
     } while (!closed && target !== ready)
     if (closed) return
     if (!interior.map) throw new Error('未能读取咨询室光照贴图')
@@ -171,11 +180,17 @@ export function createSeminarRoom(scene: THREE.Scene, small: boolean) {
   }
 
   function dispose() {
-    closed=true
-    scene.environment=null
-    maps.forEach(t=>t.dispose())
+    if (closed) return
+    closed = true
+    scene.environment = null
+    views.value = null
+    loaded.value = 0
+    interior.map = null
+    maps.forEach(t => t.dispose())
+    maps = []
     interior.dispose()
     facade.map?.dispose()
+    facade.map = null
     facade.dispose()
   }
   return {room,setNight,mount,reflectiveOak,dispose}

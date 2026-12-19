@@ -1,4 +1,4 @@
-import { Vector4, RepeatWrapping, TextureLoader, type MeshStandardMaterial, type Texture } from 'three'
+import { Vector4, type MeshStandardMaterial, type Texture } from 'three'
 
 // In rest-space metres on the four PBR actors: lip centre x/y, eye line,
 // and the near edge of the cheek mask. Both resolutions use the same frame.
@@ -12,24 +12,11 @@ const landmarks: Record<string, [number, number, number, number]> = {
 // The original viseme names come from feature/model. Its deltas are indexed
 // against a different seated mesh, so use local falloff on the current mesh.
 // x: aperture, y: width, z: rounding/projection, w: lid closure.
-let weave: Texture | undefined
-function textileAtlas() {
-  if (!weave && typeof document !== 'undefined') {
-    weave = new TextureLoader().load(import.meta.env.BASE_URL+'surfaces/cloth.webp')
-    weave.wrapS = weave.wrapT = RepeatWrapping
-  }
-  return weave
-}
-export function releaseTextiles() {
-  weave?.dispose()
-  weave=undefined
-}
-
-export function bindFace(material: MeshStandardMaterial, model: string, cloth: number[]) {
+export function bindFace(material: MeshStandardMaterial, model: string, cloth: number[], textile?: Texture) {
   const expression = new Vector4(0, 0, 0, 0)
   const reference = new Vector4(...landmarks[model])
   material.onBeforeCompile = shader => {
-    shader.uniforms.textile = {value:textileAtlas()}
+    shader.uniforms.textile = {value:textile}
     shader.uniforms.clothTint = { value: cloth }
     shader.uniforms.darkSuit = { value: model === 'teacher-m' ? 1 : 0 }
     shader.uniforms.faceReference = { value: reference }
@@ -61,6 +48,10 @@ export function bindFace(material: MeshStandardMaterial, model: string, cloth: n
         vec3 rawSurface=diffuseColor.rgb;
         float luminance=dot(rawSurface,vec3(.213,.715,.072));
         float skin=smoothstep(.012,.10,rawSurface.r-rawSurface.b)*smoothstep(.06,.27,luminance);
+        // Preserve the scanned facial contours under bright window light.
+        float faceMask = smoothstep(.02,.085,rawSurface.r-rawSurface.b)
+          * smoothstep(.30,.70,luminance) * (1.-garment);
+        diffuseColor.rgb *= mix(vec3(1.),vec3(.83,.76,.73),faceMask);
         float fabric=garment*(1.-skin);
         float wool=1.-smoothstep(.07,.38,luminance);
         vec3 strands=texture2D(textile,vMapUv*11.).rgb;
@@ -105,7 +96,7 @@ export function bindFace(material: MeshStandardMaterial, model: string, cloth: n
         float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
         outgoingLight+=fabric*rim*rim*(.021+diffuseColor.rgb*.19)*(.69+.31*wool);
         // A small warm wrap on shadowed skin approximates scattering on mobile.
-        outgoingLight+=skin*diffuseColor.rgb*vec3(.13,.052,.035)*(.3+rim);
+        outgoingLight+=skin*diffuseColor.rgb*vec3(.11,.042,.026)*(.18+rim);
         #include <opaque_fragment>`)
   }
   return expression
