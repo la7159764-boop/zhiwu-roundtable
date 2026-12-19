@@ -7,7 +7,7 @@ const X=new Vector3(1,0,0), Y=new Vector3(0,1,0), Z=new Vector3(0,0,1)
 const vertebrae=['L5','L4','L3','L2','L1',...Array.from({length:12},(_,i)=>'T'+(12-i)),
   'C7','C6','C5','C4','C3','C2','C1']
 
-function dress(mesh:SkinnedMesh, cloth:number[], textile?:Texture) {
+function dress(mesh:SkinnedMesh, role:string, cloth:number[], textile?:Texture) {
   const mat=(mesh.material as MeshStandardMaterial).clone()
   mesh.material=mat
   mesh.userData.castInstance=true
@@ -27,9 +27,16 @@ function dress(mesh:SkinnedMesh, cloth:number[], textile?:Texture) {
     mat.envMapIntensity=.94
     mesh.castShadow=false
   }
-  if(mat.name==='Dermis'){
+  if(mat.name==='Dermis'||mat.name==='PR5'){
     mat.roughness=.59
     mat.color.setRGB(1,.94,.90)
+    if(mat.name==='PR5'){
+      // The scans use a cooler albedo than the four host necks.
+      const tint=role==='student-m' ? [.90,.89,.80]:
+        role==='teacher-m' ? [1.06,.99,.89]:[.99,.88,.75]
+      mat.color.setRGB(tint[0],tint[1],tint[2])
+      mat.roughness=.78
+    }
     mat.onBeforeCompile=shader=>{
       shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
         float edge=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
@@ -56,10 +63,10 @@ function dress(mesh:SkinnedMesh, cloth:number[], textile?:Texture) {
   return mat
 }
 
-export function anatomicalParticipant(object:Group, gestures:GestureControls, cloth:number[], textile?:Texture){
+export function anatomicalParticipant(object:Group, role:string, gestures:GestureControls, cloth:number[], textile?:Texture){
   const parts:SkinnedMesh[]=[]
   object.traverse(n=>{if(n instanceof SkinnedMesh)parts.push(n)})
-  const mats=parts.map(m=>dress(m,cloth,textile))
+  const mats=parts.map(m=>dress(m,role,cloth,textile))
   const skeleton=parts[0].skeleton
   // SkeletonUtils clones per mesh. All parts in one file share a skin.
   for (const part of parts) {

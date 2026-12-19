@@ -13,11 +13,12 @@ The database was created with funding from NSF EIA-0196217.
 MRT 西装 https://static.makehumancommunity.org/assets/assetpacks/suits01.html
 Mika Suominen 面部形变 https://static.makehumancommunity.org/assets/assetpacks/faceunits01.html
 CC0 全文 https://creativecommons.org/publicdomain/zero/1.0/legalcode
-项目重新设定四款人体比例、服装裁剪和碰撞、轴骨及手足骨链、蒙皮权重、眼镜、面部与肌群形变、着色及动作。
+项目重新设定四款人体比例、服装裁剪和碰撞、轴骨及手足骨链、蒙皮权重、身体肌群形变、着色及动作。
+当前人物头部、头发、眼镜及头部 PBR 贴图从下述 PR 分离并经过裁切、眼唇修形和表情重绑定。PR 头部不在 MakeHuman 素材的授权范围内。
 原版对照视频与历史预览中的四套师生 GLB 来自 wssss555 提交的项目 PR #5，桌面文件保留原始版本。
 https://github.com/7sevenLeaf/zhiwu-roundtable/pull/5
 源提交 fef3443c29e0776a483d4ab1c545a962a8bc059e
-移动文件经过保留 UV 接缝的减面和贴图缩放。网页适配 16 关节骨架并增强人物着色。人物素材不适用下方的展品授权。
+历史移动文件经过保留 UV 接缝的减面和贴图缩放。原版预览使用 16 关节骨架，当前换头版使用 243 根骨骼。人物素材不适用下方的展品授权。
 
 当前咨询室的曲木椅和旧版工坊的双翼飞机、机器人、相机和越野车来自 Scenario 发布的 Scenario 3D Collection。生成模型为 Hyper3D Rodin 系列。
 作者 Scenario

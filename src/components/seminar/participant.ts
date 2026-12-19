@@ -26,7 +26,7 @@ export function createParticipant(template: Group, model: string, cloth: number[
   if (!(mesh instanceof SkinnedMesh) || !(mesh.material instanceof MeshStandardMaterial)) {
     throw new Error('人物模型需要骨架和标准材质')
   }
-  if (mesh.skeleton.getBoneByName('L5')) return anatomicalParticipant(object,controls(),cloth,textile)
+  if (mesh.skeleton.getBoneByName('L5')) return anatomicalParticipant(object,model,controls(),cloth,textile)
   const material = mesh.material.clone()
   mesh.material = material
   const seated = !!mesh.skeleton.getBoneByName('hips')

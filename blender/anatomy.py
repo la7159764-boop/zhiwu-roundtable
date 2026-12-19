@@ -2,6 +2,8 @@
 import json, re, sys
 from pathlib import Path
 import bpy
+sys.path.insert(0, str(Path(__file__).parent))
+import pr5_head
 from mathutils import Euler, Vector
 import numpy as np
 
@@ -147,47 +149,6 @@ def armature():
     return rig
 
 
-def spectacles():
-    # Soft-square acetate rims around the measured teacher's corneal plane.
-    data=bpy.data.curves.new('Optical frames','CURVE')
-    data.dimensions='3D'
-    data.bevel_depth=.00155
-    data.bevel_resolution=3
-    data.use_fill_caps=True
-    def path(coords,closed=False):
-        edge=data.splines.new('POLY')
-        edge.points.add(len(coords)-1)
-        for p,c in zip(edge.points,coords): p.co=(*c,1)
-        edge.use_cyclic_u=closed
-    for side in (-1,1):
-        ring=[]
-        for t in np.linspace(0,2*np.pi,96,endpoint=False):
-            u=np.sign(np.cos(t))*abs(np.cos(t))**.65
-            v=np.sign(np.sin(t))*abs(np.sin(t))**.74
-            ring.append((side*(.036+.026*u),-.163+.006*u,1.670+.017*v+.001*u))
-        path(ring,True)
-        path([(side*x,y,z) for x,y,z in [
-            (.061,-.157,1.677),(.067,-.153,1.677),(.072,-.133,1.677),
-            (.076,-.089,1.676),(.077,-.044,1.673),(.078,-.024,1.654)]])
-    path([(.0105*t,-.1695,1.673+.003*(1-t*t)) for t in np.linspace(-1,1,24)])
-    frame=bpy.data.objects.new('Eyewear',data)
-    bpy.context.collection.objects.link(frame)
-    bpy.context.view_layer.objects.active=frame
-    frame.select_set(True)
-    bpy.ops.object.convert(target='MESH')
-    frame=bpy.context.object
-    mat=bpy.data.materials.new('Acetate')
-    mat.use_nodes=True
-    shader=mat.node_tree.nodes.get('Principled BSDF')
-    shader.inputs['Base Color'].default_value=(.027,.016,.01,1.)
-    shader.inputs['Roughness'].default_value=.33
-    frame.data.materials.append(mat)
-    frame.vertex_groups.new(name='head').add(list(range(len(frame.data.vertices))),1,'REPLACE')
-    frame.modifiers.new('Armature','ARMATURE').object=rig
-    frame.parent=rig
-    frame.select_set(False)
-
-
 def tailor(garment,faces):
     # Start the cloth solver outside the actual shaped body's collision shell.
     from mathutils.bvhtree import BVHTree
@@ -298,8 +259,11 @@ def material(label,source):
 
 def build(label,vertices,weights,uv,faces,tex,shapes=None):
     # OBJ uses +Y up and +Z forward. Convert to Blender metres.
+    if label=='Dermis':
+        neck_plane=pr5_head.eye_height(rig)-(.128 if sex=='female' else .141)
+        faces=[f for f in faces if all(xyz[i,2]<=neck_plane for i,t in f)]
     if label=='Dermis' and exporting:
-        faces=[f for f in faces if not all(i in hidden for i,_ in f)]
+        faces=[f for f in faces if min(xyz[i,2] for i,t in f)>neck_plane-.033 or not all(i in hidden for i,_ in f)]
     used=np.unique([i for f in faces for i,t in f])
     ids=np.zeros(len(vertices),int)
     ids[used]=np.arange(len(used))
@@ -407,7 +371,7 @@ def build(label,vertices,weights,uv,faces,tex,shapes=None):
             # The collider sees the complete body. Only occluded faces are
             # hidden downstream, and artists can toggle the mask at any time.
             group=ob.vertex_groups.new(name='Covered')
-            group.add([i for i,v in enumerate(used) if v in hidden],1.,'REPLACE')
+            group.add([i for i,v in enumerate(used) if v in hidden and xyz[v,2]<neck_plane-.033],1.,'REPLACE')
             mask=ob.modifiers.new('Under clothing','MASK')
             mask.vertex_group=group.name
             mask.invert_vertex_group=True
@@ -445,8 +409,7 @@ def create():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     rig=armature()
     hidden=set()
-    pieces=[('Garment',clothing),('Shoes',shoes),('Hair',hair),('Eyes','high-poly'),
-            ('Brows',brows),('Lashes','eyelashes01'),('Teeth','teeth_base'),('Tongue','tongue01')]
+    pieces=[('Garment',clothing),('Shoes',shoes),('Teeth','teeth_base'),('Tongue','tongue01')]
     for label,name in pieces:
         verts,w,uv,faces,tex,ids,cf=fit(name)
         if label=='Garment': verts=tailor(verts,faces)
@@ -461,45 +424,14 @@ def create():
                 local[rows,0]+=(center-local[rows,0])*inset
                 local[rows,1]+=(-.024-local[rows,1])*inset
             verts=local[:,[0,2,1]]*[1/unit,1/unit,-1/unit]+origin
-        if label=='Hair' and sex=='male':
-            # Clear the cranium on both the low-poly and limit surfaces.
-            crown=np.clip((convert(verts)[:,2]-height+.088)/.055,0,1)
-            verts[:,1]+=crown*(.009 if age else .005)/unit
-            verts[:,0]*=1.+crown*(.018 if age else .01)
-            if age: verts[:,0]+=crown*.003/unit
-        if label=='Eyes':
-            w[:]=0
-            for sign,side in ((1,'L'),(-1,'R')):
-                w[verts[:,0]*sign>0,list(schema).index('eye.'+side)]=1
-        selected={'Lashes':['Blink'],'Brows':['Brow'],'Teeth':['Open'],'Tongue':['Open']}.get(label,[])
+        selected=['Open'] if label in ('Teeth','Tongue') else []
         if label=='Garment': selected=list(muscles)
         shapes={n:np.sum(deltas[n][ids]*cf[:,:,None],axis=1) for n in selected}
         build(label,verts,w,uv,faces,tex,shapes)
-    if role=='teacher-m': spectacles()
-    if sex=='male':
-        # Scalp under the transparent hair cards. Follows the same head bone.
-        cap=bpy.data.meshes.new('Hair roots')
-        patches=[f for f in groups['body'] if all(xyz[v,2]>height-.055 and xyz[v,1]>-.124 for v,t in f)]
-        ids=sorted({v for f in patches for v,t in f})
-        remap={v:k for k,v in enumerate(ids)}
-        cap.from_pydata(xyz[ids].tolist(),[],[[remap[v] for v,t in f] for f in patches])
-        cap.update()
-        for v in cap.vertices: v.co+=v.normal*.0013
-        cap.update()
-        cap.polygons.foreach_set('use_smooth',np.ones(len(patches),dtype=bool))
-        roots=bpy.data.objects.new('HairRoots',cap)
-        bpy.context.collection.objects.link(roots)
-        mat=bpy.data.materials.new('Roots')
-        mat.use_nodes=True
-        bsdf=mat.node_tree.nodes.get('Principled BSDF')
-        bsdf.inputs['Base Color'].default_value=(.009,.008,.008,1)
-        bsdf.inputs['Roughness'].default_value=.67
-        cap.materials.append(mat)
-        roots.vertex_groups.new(name='head').add(list(range(len(ids))),1,'REPLACE')
-        roots.modifiers.new('Head','ARMATURE').object=rig
-        roots.parent=rig
     skin=next((ROOT/'skins'/('young_asian_'+sex)).glob('*.png'))
-    build('Dermis',body,W,base_uv,groups['body'],skin,deltas)
+    dermis=build('Dermis',body,W,base_uv,groups['body'],skin,deltas)
+    pr5_head.attach(role,rig,mobile,exporting,dermis)
+
     if not exporting:
         bpy.context.scene.frame_set(2)
         bpy.context.view_layer.update()
@@ -575,4 +507,4 @@ for role in [r for r in CAST if not args or r in args]:
     unit=height/np.ptp(surface[:,1])
     origin=np.array([0,surface[:,1].min(),0])
     xyz=convert(body)
-    for exporting,mobile in [(True,False),(True,True),(False,False)]: create()
+    for exporting,mobile in ([(True,True)] if 'quick' in args else [(True,False),(True,True),(False,False)]): create()

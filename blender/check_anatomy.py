@@ -20,12 +20,17 @@ for file in sorted(Path('blender/fullbody').glob('*.blend')):
     assert cloth.collision_settings.use_collision and cloth.collision_settings.use_self_collision
     assert objects['Dermis'].modifiers['Body collision'].show_viewport
     assert objects['Dermis'].collision.thickness_outer>.0029
-    for name in ['Eyes','Teeth','Tongue','Hair','Brows','Lashes','Dermis','Garment','Shoes']:
+    for name in ['HeadPR5','NeckJoin','Teeth','Tongue','Dermis','Garment','Shoes']:
         obj=objects[name]
         assert obj.find_armature()==objects['Anatomy']
         assert obj.data.uv_layers.active
         images=[n.image for n in obj.active_material.node_tree.nodes if n.type=='TEX_IMAGE']
         assert images and all(img.packed_file for img in images)
+    head=objects['HeadPR5']
+    assert head.active_material.name=='PR5'
+    assert len(head.data.shape_keys.key_blocks)==7
+    assert head.data['after_refinement']>head.data['before_refinement']
+    assert not head.data.validate() and not objects['NeckJoin'].data.validate()
     shapes=objects['Dermis'].data.shape_keys.key_blocks
     assert all(k.value==0 for k in list(shapes)[1:]), [(k.name,k.value) for k in shapes]
     assert len(shapes)==17
@@ -39,7 +44,9 @@ for file in sorted(Path('blender/fullbody').glob('*.blend')):
     shift=np.linalg.norm(positions.reshape(-1,3)-start,axis=1)
     assert shift.max()>1e-7 and shift.max()<.1, (file,shift.max())
     row={'name':file.stem,'armature':len(bones),'mapped_connections':len(links),
-         'skin_shape_keys':len(shapes)-1,'cloth_mm':round(garment.modifiers['Fabric thickness'].thickness*1000,2),
+         'head_shape_keys':len(head.data.shape_keys.key_blocks)-1,
+         'donor_blob':head['pr_blob'],'head_clipped':head.data['before_refinement'],
+         'head_refined':head.data['after_refinement'],'cloth_mm':round(garment.modifiers['Fabric thickness'].thickness*1000,2),
          'simulated_frames':frame,'cloth_max_displacement_mm':round(float(shift.max())*1000,2),
          'eye_spacing_mm':round((bones['eye.L'].head_local-bones['eye.R'].head_local).length*1000,1)}
     for tier in ['desktop','mobile']:
