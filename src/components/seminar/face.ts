@@ -9,6 +9,14 @@ const landmarks: Record<string, [number, number, number, number]> = {
   'student-f': [.006, 1.681, 1.753, .090],
 }
 
+// Projected in metres from the compact seated meshes, before skinning.
+const seatedLandmarks: typeof landmarks = {
+  'student-f': [.004,1.080,1.140,.054],
+  'student-m': [.004,1.077,1.137,.012],
+  'teacher-f': [.003,1.077,1.134,.009],
+  'teacher-m': [-.003,1.092,1.151,.007],
+}
+
 // Linear response to a normalized surface sample around neutral (0.5).
 // Retain the previous .08 slope as the reference, not a light multiplier.
 const skinResponse = .08 * 10
@@ -34,20 +42,24 @@ const skinShader = `
 // The original viseme names come from feature/model. Its deltas are indexed
 // against a different seated mesh, so use local falloff on the current mesh.
 // x: aperture, y: width, z: rounding/projection, w: lid closure.
-export function bindFace(material: MeshStandardMaterial, model: string, cloth: number[], textile?: Texture) {
+export function bindFace(material: MeshStandardMaterial, model: string, cloth: number[], textile?: Texture, seated = false) {
   const expression = new Vector4(0, 0, 0, 0)
-  const reference = new Vector4(...landmarks[model])
+  const reference = new Vector4(...(seated ? seatedLandmarks : landmarks)[model])
   material.onBeforeCompile = shader => {
+    shader.uniforms.seatedRig = { value: seated }
     shader.uniforms.textile = {value:textile}
     shader.uniforms.clothTint = { value: cloth }
     shader.uniforms.darkSuit = { value: model === 'teacher-m' ? 1 : 0 }
     shader.uniforms.faceReference = { value: reference }
     shader.uniforms.articulation = { value: expression }
-    const shared = 'uniform vec4 faceReference; uniform vec4 articulation; varying float garment; varying vec3 lip; varying vec3 bindPoint;\n'
+    const shared = 'uniform bool seatedRig; uniform vec4 faceReference; uniform vec4 articulation; varying float garment; varying vec3 lip; varying vec3 bindPoint;\n'
     shader.vertexShader = shared + shader.vertexShader.replace(
       '#include <begin_vertex>', `#include <begin_vertex>
       bindPoint = position;
-      garment = smoothstep(.91,1.05,position.y)*(1.-smoothstep(1.512,1.577,position.y));
+      // Include skirts and trousers. Exclude shoes and the entire head.
+      garment = seatedRig
+        ? smoothstep(.125,.158,position.y)*(1.-smoothstep(.965,1.005,position.y))
+        : smoothstep(.13,.17,position.y)*(1.-smoothstep(1.512,1.577,position.y));
       vec2 d = position.xy - faceReference.xy;
       float front = smoothstep(faceReference.w, faceReference.w+.022, position.z);
       lip = vec3(d,front);
@@ -62,7 +74,7 @@ export function bindFace(material: MeshStandardMaterial, model: string, cloth: n
         transformed.y += max(0.,articulation.y) * lips * abs(d.x) * .062;
         transformed.z += .0048*articulation.z*lips - .003*articulation.x*jaw;
         float eyeY = position.y - faceReference.z;
-        float lid = front*(1.-smoothstep(.008,.024,abs(abs(d.x)-.037)))
+        float lid = front*(1.-smoothstep(.008,.024,abs(abs(d.x)-(seatedRig ? .032 : .037))))
                     *(1.-smoothstep(.004,.016,abs(eyeY)));
         transformed.y -= (eyeY+.001) * .77 * articulation.w * lid;
       }`)
@@ -70,24 +82,28 @@ export function bindFace(material: MeshStandardMaterial, model: string, cloth: n
       + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
         vec3 rawSurface=diffuseColor.rgb;
         float luminance=dot(rawSurface,vec3(.213,.715,.072));
-        float skin=smoothstep(.012,.10,rawSurface.r-rawSurface.b)*smoothstep(.06,.27,luminance);
-        // Preserve the scanned facial contours under bright window light.
-        float faceMask = smoothstep(.02,.085,rawSurface.r-rawSurface.b)
-          * smoothstep(.30,.70,luminance) * (1.-garment);
-        diffuseColor.rgb *= mix(vec3(1.),vec3(.83,.76,.73),faceMask);
-        float fabric=garment*(1.-skin);
+        float warm = smoothstep(.032,.12,rawSurface.r-rawSurface.b)
+          *smoothstep(.07,.23,luminance);
+        float headZone = smoothstep(-.095,-.055,lip.y);
+        // Long dark hair can extend below the collar, behind the shoulders.
+        float hair = headZone + (1.-headZone)*smoothstep(-.29,-.12,lip.y)
+          *(1.-smoothstep(.014,.085,luminance))*(1.-smoothstep(.01,.07,bindPoint.z));
+        float fabric=garment*(1.-warm)*(1.-hair);
+        float skin=warm*(1.-hair*(1.-smoothstep(.10,.28,luminance)));
         float wool=1.-smoothstep(.07,.38,luminance);
         vec3 strands=texture2D(textile,vMapUv*11.).rgb;
         float thread=mix((strands.r-.685)*1.85,(strands.g-.462)*1.68,wool);
         diffuseColor.rgb*=1.+fabric*clamp(thread,-.24,.22);
         float mask = 1. - darkSuit * smoothstep(.025,.16,diffuseColor.r);
         mask *= 1. - smoothstep(.035,.10,diffuseColor.r - diffuseColor.b);
-        diffuseColor.rgb *= mix(vec3(1.),clothTint,garment * mask);
+        diffuseColor.rgb *= mix(vec3(1.),clothTint,fabric * mask);
         // Keep eyelids, irises, mouth, clothing and non-skin pixels intact.
-        vec2 eyeOffset = vec2(abs(lip.x)-.0367,bindPoint.y-faceReference.z);
-        float eyeGuard = 1.-smoothstep(1.,1.45,length(eyeOffset/vec2(.020,.012)));
+        vec2 eyeOffset = vec2(abs(lip.x)-(seatedRig ? .032 : .0367),bindPoint.y-faceReference.z);
+        float eyeGuard = 1.-smoothstep(1.,1.45,length(eyeOffset/vec2(.025,.019)));
         float mouthGuard = 1.-smoothstep(1.,1.4,length(lip.xy/vec2(.032,.014)));
-        float dermis = skin*(1.-garment)*(1.-max(eyeGuard,mouthGuard));
+        float dermis = skin*(1.-max(eyeGuard,mouthGuard));
+        diffuseColor.rgb *= mix(vec3(1.),vec3(.83,.76,.73),
+          dermis*headZone*smoothstep(.30,.70,luminance));
         // Fade each octave before a pixel covers an entire feature. Derivatives
         // stay outside divergent branches, including the animated mouth below.
         float pixelSize = max(length(dFdx(bindPoint)),length(dFdy(bindPoint)));
@@ -101,22 +117,25 @@ export function bindFace(material: MeshStandardMaterial, model: string, cloth: n
                                      +pore*poreFade*.054);
         // Detail stays in bind space so eyelids and irises travel with the head.
         if (lip.z > .0 && abs(lip.x)<.073 && abs(lip.y)<.098) {
-          vec2 q = vec2(abs(lip.x)-.0367,lip.y+faceReference.y-faceReference.z);
-          q.y += .07*q.x;
-          float lidShape = 1.-smoothstep(.58,1.,length(q/vec2(.017,.0069)));
-          vec2 iris = vec2(q.x*sign(lip.x),q.y-.0005) / .0069;
-          float r = length(iris);
-          float ring = smoothstep(.25,.48,r)*(1.-smoothstep(.68,.97,r));
-          float radial = sin(atan(iris.y,iris.x)*39.+r*7.);
-          vec3 brown = vec3(.016,.007,.005) + vec3(.070,.032,.013)*ring*(1.0+.22*radial);
-          float pupil = 1.-smoothstep(.32,.52,r);
-          brown = mix(brown,vec3(.005,.003,.002),pupil);
-          vec3 whiteEye = mix(diffuseColor.rgb,vec3(.72,.63,.55),.56);
-          vec3 eyeColor = mix(whiteEye,brown,1.-smoothstep(.82,1.1,r));
-          eyeColor *= .84-.25*iris.y;
-          eyeColor += vec3(.88,.86,.80)*(1.-smoothstep(.08,.27,length(iris-vec2(-.29,.24))));
-          float eyeWeight = lidShape * lip.z * (1.-smoothstep(.40,.97,articulation.w));
-          diffuseColor.rgb = mix(diffuseColor.rgb,eyeColor,.88*eyeWeight);
+          // The seated actors have painted irises, lashes and glasses.
+          if (!seatedRig) {
+            vec2 q = vec2(abs(lip.x)-.0367,lip.y+faceReference.y-faceReference.z);
+            q.y += .07*q.x;
+            float lidShape = 1.-smoothstep(.58,1.,length(q/vec2(.017,.0069)));
+            vec2 iris = vec2(q.x*sign(lip.x),q.y-.0005) / .0069;
+            float r = length(iris);
+            float ring = smoothstep(.25,.48,r)*(1.-smoothstep(.68,.97,r));
+            float radial = sin(atan(iris.y,iris.x)*39.+r*7.);
+            vec3 brown = vec3(.016,.007,.005) + vec3(.070,.032,.013)*ring*(1.0+.22*radial);
+            float pupil = 1.-smoothstep(.32,.52,r);
+            brown = mix(brown,vec3(.005,.003,.002),pupil);
+            vec3 whiteEye = mix(diffuseColor.rgb,vec3(.72,.63,.55),.56);
+            vec3 eyeColor = mix(whiteEye,brown,1.-smoothstep(.82,1.1,r));
+            eyeColor *= .84-.25*iris.y;
+            eyeColor += vec3(.88,.86,.80)*(1.-smoothstep(.08,.27,length(iris-vec2(-.29,.24))));
+            float eyeWeight = lidShape * lip.z * (1.-smoothstep(.40,.97,articulation.w));
+            diffuseColor.rgb = mix(diffuseColor.rgb,eyeColor,.88*eyeWeight);
+          }
           // Lip seam and soft occlusion inside the open mouth.
           float edge = lip.x / .035;
           vec2 mouth = vec2(lip.x / (.024-.008*articulation.z),
@@ -130,7 +149,7 @@ export function bindFace(material: MeshStandardMaterial, model: string, cloth: n
         }`)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
         roughnessFactor=mix(roughnessFactor,.78+.10*wool+.10*thread,fabric);
-        roughnessFactor=mix(roughnessFactor,.49+.08*(strands.b-.5),skin);
+
         // Slightly smoother forehead and nose, with bounded specular contrast.
         float centerZone = lip.z*(1.-smoothstep(.012,.033,abs(lip.x)))
           *smoothstep(.006,.04,lip.y);
@@ -145,12 +164,15 @@ export function bindFace(material: MeshStandardMaterial, model: string, cloth: n
         vec2 slope = .00016*broadFade*vec2(dFdx(tone),dFdy(tone))
                    + .00008*poreFade*vec2(dFdx(pore),dFdy(pore));
         vec3 gradient = sign(area)*(slope.x*rx+slope.y*ry)/max(abs(area),1e-12);
-        normal = normalize(normal-dermis*gradient*min(1.,.085/max(length(gradient),1e-6)));`)
+        vec2 weave = vec2(dFdx(thread),dFdy(thread));
+        vec3 fibre = sign(area)*.000065*(weave.x*rx+weave.y*ry)/max(abs(area),1e-12);
+        normal = normalize(normal-dermis*gradient*min(1.,.085/max(length(gradient),1e-6))
+          - fabric*fibre*min(1.,.07/max(length(fibre),1e-6)));`)
       .replace('#include <opaque_fragment>',`
         float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
         outgoingLight+=fabric*rim*rim*(.021+diffuseColor.rgb*.19)*(.69+.31*wool);
         // A small warm wrap on shadowed skin approximates scattering on mobile.
-        outgoingLight+=skin*diffuseColor.rgb*vec3(.11,.042,.026)*(.18+rim);
+        outgoingLight+=dermis*diffuseColor.rgb*vec3(.11,.042,.026)*(.18+rim);
         #include <opaque_fragment>`)
   }
   return expression

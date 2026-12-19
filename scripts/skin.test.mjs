@@ -10,10 +10,10 @@ const server = await createServer({
 after(() => server.close())
 const { bindFace } = await server.ssrLoadModule('/src/components/seminar/face.ts')
 
-function actorShader(model) {
+function actorShader(model, seated = false) {
   const material = new MeshStandardMaterial()
   const textile = new Texture()
-  const expression = bindFace(material, model, [1, 1, 1], textile)
+  const expression = bindFace(material, model, [1, 1, 1], textile, seated)
   const shader = { ...ShaderLib.standard, uniforms: {} }
   material.onBeforeCompile(shader)
   assert.equal(shader.uniforms.articulation.value, expression)
@@ -41,7 +41,18 @@ test('四套人物在蒙皮前记录坐标，光照前应用细节，并保留�
     assert.ok(uniforms.faceReference.value.y > 1.6)
     assert.match(vertexShader, /bindPoint = position;[\s\S]+#include <skinning_vertex>/)
     assert.match(fragmentShader, /#include <normal_fragment_maps>[\s\S]+dermis\*gradient[\s\S]+#include <lights_physical_fragment>/)
-    assert.match(fragmentShader, /dermis = skin\*\(1\.-garment\)\*\(1\.-max\(eyeGuard,mouthGuard\)\)/)
+    assert.match(fragmentShader, /dermis = skin\*\(1\.-max\(eyeGuard,mouthGuard\)\)/)
     assert.match(fragmentShader, /poreFade = 1\.-smoothstep\(.+pixelSize\)/)
+  }
+})
+
+test('seated actors retain their own eyes and protect hair from cloth tint', () => {
+  for (const model of ['student-m', 'student-f', 'teacher-m', 'teacher-f']) {
+    const { uniforms, fragmentShader } = actorShader(model, true)
+    const { y, z } = uniforms.faceReference.value
+    assert.ok(y > 1.07 && y < 1.10 && z > 1.13 && z < 1.16)
+    assert.equal(uniforms.seatedRig.value, true)
+    assert.match(fragmentShader, /if \(!seatedRig\)[\s\S]+eyeColor/)
+    assert.match(fragmentShader, /fabric=garment\*\(1\.-warm\)\*\(1\.-hair\)/)
   }
 })

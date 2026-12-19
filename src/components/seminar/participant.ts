@@ -27,28 +27,30 @@ export function createParticipant(template: Group, model: string, cloth: number[
   }
   const material = mesh.material.clone()
   mesh.material = material
-  const expression = bindFace(material,model,cloth,textile)
+  const seated = !!mesh.skeleton.getBoneByName('hips')
+  const expression = bindFace(material,model,cloth,textile,seated)
   material.envMapIntensity = .74
   mesh.castShadow = mesh.receiveShadow = true
   mesh.frustumCulled = false
   mesh.userData.castInstance = true
-  const scale = sizes[model]
+  const scale = seated ? 1.04 : sizes[model]
+  const soleY = seated ? mesh.geometry.boundingBox?.min.y ?? 0 : 0
   const read = (name: string) => {
     const node = mesh.skeleton.getBoneByName(name)
     if (!node) throw new Error(model + ' missing joint ' + name)
     return joint(node)
   }
-  const hips = read('Hips')
-  const spine = read('Spine')
-  const midBack = read('Spine1')
-  const chest = read('Spine2')
-  const neck = read('Neck')
-  const head = read('Head')
+  const hips = read(seated ? 'hips' : 'Hips')
+  const spine = seated ? undefined : read('Spine')
+  const midBack = seated ? undefined : read('Spine1')
+  const chest = read(seated ? 'chest' : 'Spine2')
+  const neck = read(seated ? 'neck' : 'Neck')
+  const head = read(seated ? 'head' : 'Head')
   const gestures = controls()
   const limbs = (['Left','Right'] as const).map((side, i) => {
-    const thigh = read(side+'UpLeg'), shin = read(side+'Leg'), foot = read(side+'Foot')
-    const arm = read(side+'Arm'), elbow = read(side+'ForeArm'), hand = read(side+'Hand')
-    const middle = read(side+'HandMiddle1')
+    const limb = (standing: string, sitting: string) => read(seated ? sitting+'_'+side[0] : side+standing)
+    const thigh = limb('UpLeg','thigh'), shin = limb('Leg','shin'), foot = limb('Foot','foot')
+    const arm = limb('Arm','arm'), elbow = limb('ForeArm','forearm'), hand = limb('Hand','hand')
     const bone = (a: typeof arm,b: typeof arm) => b.pos.clone().sub(a.pos).normalize()
     return {
       sign: i === 0 ? 1 : -1, arm, elbow, hand, thigh, shin, foot,
@@ -56,7 +58,7 @@ export function createParticipant(template: Group, model: string, cloth: number[
       femur: thigh.pos.distanceTo(shin.pos), calf: shin.pos.distanceTo(foot.pos),
       upperLength: arm.pos.distanceTo(elbow.pos), foreLength: elbow.pos.distanceTo(hand.pos),
       thighDir: bone(thigh,shin), shinDir: bone(shin,foot),
-      upperDir: bone(arm, elbow), lowerDir: bone(elbow, hand), palmDir: bone(hand,middle),
+      upperDir: bone(arm, elbow), lowerDir: bone(elbow, hand), palmDir: seated ? bone(elbow,hand) : bone(hand,read(side+'HandMiddle1')),
       shoulderCue: i === 0 ? gestures.leftArm : gestures.rightArm,
       elbowCue: i === 0 ? gestures.leftForearm : gestures.rightForearm,
     }
@@ -69,7 +71,7 @@ export function createParticipant(template: Group, model: string, cloth: number[
   const hit = new Vector3(), sphere = new Sphere()
   // Picking a skinned million-triangle source on every pointer event is expensive.
   mesh.raycast = ({ray,near,far}, hits) => {
-    for (const point of [head,neck,spine,hips]) {
+    for (const point of [head,neck,spine ?? chest,hips]) {
       point.node.getWorldPosition(sphere.center)
       sphere.radius = point === head ? .16 : .205
       if (!ray.intersectSphere(sphere, hit)) continue
@@ -84,7 +86,7 @@ export function createParticipant(template: Group, model: string, cloth: number[
     limbs[1].hand.node.getWorldQuaternion(new Quaternion()).invert())
   const face = new Group()
   head.node.add(face)
-  face.position.set(0,.243,0).applyQuaternion(head.node.getWorldQuaternion(new Quaternion()).invert())
+  face.position.set(0,seated ? .094 : .243,0).applyQuaternion(head.node.getWorldQuaternion(new Quaternion()).invert())
 
   function pose(progress: number, leaving = false) {
     const path = seatPath(progress,leaving)
@@ -93,7 +95,9 @@ export function createParticipant(template: Group, model: string, cloth: number[
     const beat = Math.sin(walk * Math.PI * 8) * walking
     // Lower the pelvis just enough for *both* ankles to reach their marks.
     // Clamping the shin alone makes the planted foot float during a long stride.
-    let rootY = lerp(-.014 - .009*beat*beat, .548 - thighHeight*scale, sit)
+    // The compact rig starts seated. Recover its standing height from leg length.
+    const standingY = seated ? scale*(limbs[0].femur+limbs[0].calf+limbs[0].foot.pos.y-soleY-thighHeight-.014) : -.014
+    let rootY = lerp(standingY - .009*beat*beat, .548 - thighHeight*scale, sit)
     object.position.set(path.x, 0, path.z)
     for (const {sign, foot, target, thigh, femur, calf, sole} of limbs) {
       strideFoot(progress,sign,target,leaving)
@@ -102,7 +106,7 @@ export function createParticipant(template: Group, model: string, cloth: number[
       sole.copy(target)
       sole.x += .055*Math.sin(path.yaw)
       sole.z += .055*Math.cos(path.yaw)
-      target.y += foot.pos.y*scale + .003
+      target.y += (foot.pos.y-soleY)*scale + .003
       turnOffset(path.yaw, target.sub(object.position)).divideScalar(scale)
       const across = (target.x-thigh.pos.x)**2 + (target.z-thigh.pos.z)**2
       const maxDrop = Math.sqrt(Math.max(0,(femur+calf-.001)**2 - across))
@@ -121,12 +125,14 @@ export function createParticipant(template: Group, model: string, cloth: number[
     const pitch = torso.x*gesture + lean + .045*walking
     const roll = beat*.026 + motion[3]*weight*.44
     const yaw = torso.y*gesture
-    spine.delta.setFromEuler(euler.set(pitch*.58,yaw*.38,roll*.45))
-    spine.apply()
-    midBack.delta.setFromEuler(euler.set(pitch*.84,yaw*.74,roll*.8))
-    midBack.apply(spine.delta)
+    if (spine && midBack) {
+      spine.delta.setFromEuler(euler.set(pitch*.58,yaw*.38,roll*.45))
+      spine.apply()
+      midBack.delta.setFromEuler(euler.set(pitch*.84,yaw*.74,roll*.8))
+      midBack.apply(spine.delta)
+    }
     chest.delta.setFromEuler(euler.set(pitch,yaw,roll))
-    chest.apply(midBack.delta)
+    chest.apply(midBack?.delta)
     const nod = MathUtils.clamp(motion[4]-.67,-.24,1.2)*weight
     neck.delta.copy(chest.delta).multiply(twist.setFromEuler(euler.set(-.46*lean+.06*nod,gestures.neck.rotation.y*gesture,0)))
     neck.apply(chest.delta)
@@ -162,19 +168,33 @@ export function createParticipant(template: Group, model: string, cloth: number[
       aim.set(sign*(spread+.06*fold*(1-reach)),-Math.cos(armPitch),Math.sin(armPitch))
         .normalize().applyAxisAngle(axisX,shoulderCue.rotation.x*gesture)
         .applyAxisAngle(axisZ,shoulderCue.rotation.z*gesture)
+      if (seated) {
+        dir.copy(leg.upperDir).applyAxisAngle(axisX,shoulderCue.rotation.x*gesture)
+          .applyAxisAngle(axisZ,shoulderCue.rotation.z*gesture)
+        aim.lerp(dir,reach).normalize()
+      }
       arm.delta.setFromUnitVectors(leg.upperDir,aim)
       arm.apply(chest.delta)
       shoulder.subVectors(arm.pos,chest.pos).applyQuaternion(chest.delta)
-        .add(dir.subVectors(chest.pos,midBack.pos).applyQuaternion(midBack.delta))
-        .add(dir.subVectors(midBack.pos,spine.pos).applyQuaternion(spine.delta)).add(spine.pos)
+      if (midBack && spine) {
+        shoulder.add(dir.subVectors(chest.pos,midBack.pos).applyQuaternion(midBack.delta))
+          .add(dir.subVectors(midBack.pos,spine.pos).applyQuaternion(spine.delta)).add(spine.pos)
+      } else shoulder.add(chest.pos)
       const elbowHeight = (shoulder.y + aim.y * leg.upperLength)*scale + rootY
-      const incline = MathUtils.clamp((.831-elbowHeight)/(scale*leg.foreLength), .025, .65)
+      const incline = MathUtils.clamp(((seated ? .858 : .831)-elbowHeight)/(scale*leg.foreLength), .025, .65)
       const rest = lerp(.18+.19*swing,motion[offset+1],weight)
       const bend = lerp(rest,Math.PI/2+incline+.18*(1-reach),fold)
       aim.set(sign*lerp(.04,-.32,reach),-Math.cos(bend),Math.sin(bend))
         .normalize().applyEuler(euler.set(elbowCue.rotation.x*gesture,elbowCue.rotation.y*gesture,0))
       elbow.delta.setFromUnitVectors(leg.lowerDir,aim)
       elbow.apply(arm.delta)
+      if (seated) {
+        // The compact hands already face the desk and have no finger chain.
+        hand.delta.copy(elbow.delta).premultiply(twist.setFromAxisAngle(aim,
+          sign === -1 ? -gestures.rightHand.rotation.z*gesture : 0))
+        hand.apply(elbow.delta)
+        continue
+      }
       // Turn the palm down over the desk, easing back into a neutral hand on exit.
       aim.x -= sign*.10*reach
       aim.y -= .09*reach
