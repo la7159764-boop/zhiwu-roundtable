@@ -408,87 +408,53 @@ function applySceneTheme(dark: boolean) {
 }
 
 // Separate colour, relief and roughness maps keep the oak grain matte at grazing angles.
-function createOakMaps(): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture } {
+function createOakMaps() {
   const c = document.createElement('canvas')
-  c.width = 1024
-  c.height = 1024
+  const res = lightweight ? 512 : 1024
+  c.width = c.height = res
   const ctx = c.getContext('2d')!
-  const grad = ctx.createLinearGradient(0, 0, 1024, 1024)
-  grad.addColorStop(0, '#c7a780')
-  grad.addColorStop(0.48, '#bb9870')
-  grad.addColorStop(1, '#b4936b')
-  ctx.fillStyle = grad
-  ctx.fillRect(0, 0, 1024, 1024)
-
-  const b = document.createElement('canvas')
-  b.width = 1024
-  b.height = 1024
-  const bCtx = b.getContext('2d')!
-  bCtx.fillStyle = '#808080'
-  bCtx.fillRect(0, 0, 1024, 1024)
-
-  const r = document.createElement('canvas')
-  r.width = 1024
-  r.height = 1024
-  const rCtx = r.getContext('2d')!
-  rCtx.fillStyle = '#5a5a5a'
-  rCtx.fillRect(0, 0, 1024, 1024)
-
-  for (let i = 0; i < 240; i++) {
-    const y = (i / 240) * 1024
-    const dark = i % 3 === 0
-    ctx.strokeStyle = dark ? 'rgba(78, 38, 17, 0.12)' : 'rgba(255, 219, 162, 0.12)'
-    ctx.lineWidth = 1 + (i % 4) * 0.6
-    bCtx.strokeStyle = dark ? 'rgba(40, 40, 40, 0.28)' : 'rgba(185, 185, 185, 0.15)'
-    bCtx.lineWidth = ctx.lineWidth
-    rCtx.strokeStyle = dark ? 'rgba(130, 130, 130, 0.35)' : 'rgba(65, 65, 65, 0.2)'
-    rCtx.lineWidth = ctx.lineWidth
-
-    ctx.beginPath()
-    bCtx.beginPath()
-    rCtx.beginPath()
-    ctx.moveTo(0, y)
-    bCtx.moveTo(0, y)
-    rCtx.moveTo(0, y)
-    for (let x = 0; x <= 1024; x += 40) {
-      const wave = Math.sin(x * 0.0075 + i * 0.31) * 7 + Math.cos(x * 0.024 - i * 0.11) * 2.2
-      ctx.lineTo(x, y + wave)
-      bCtx.lineTo(x, y + wave)
-      rCtx.lineTo(x, y + wave)
-    }
-    ctx.stroke()
-    bCtx.stroke()
-    rCtx.stroke()
-  }
-
-  // A two-tone compass inlay is part of the oak texture. Its long point
-  // stays aligned to the same spot on the desk throughout the rotation.
-  ctx.translate(512, 512)
-  ctx.beginPath()
-  ctx.arc(0, 0, 152, 0, Math.PI * 2)
-  ctx.fillStyle = '#334f56'
-  ctx.fill()
-  ctx.lineWidth = 8
-  ctx.strokeStyle = '#e1b878'
-  ctx.stroke()
-  for (let point = 0; point < 4; point++) {
-    ctx.beginPath()
-    ctx.moveTo(-30, 0)
-    ctx.lineTo(0, point === 0 ? -134 : -88)
-    ctx.lineTo(30, 0)
-    ctx.fillStyle = point === 0 ? '#ffce81' : '#97b9b6'
-    ctx.fill()
-    ctx.rotate(Math.PI / 2)
-  }
-
+  ctx.scale(res/1024,res/1024)
+  const path = import.meta.env.BASE_URL + 'surfaces/'
+  const ctxSize = 1024
+  ctx.fillStyle='#b88e66'
+  ctx.fillRect(0,0,ctxSize,ctxSize)
   const map = new THREE.CanvasTexture(c)
   map.colorSpace = THREE.SRGBColorSpace
-  map.anisotropy = 8
-  const bumpMap = new THREE.CanvasTexture(b)
-  bumpMap.anisotropy = 8
-  const roughnessMap = new THREE.CanvasTexture(r)
-  roughnessMap.anisotropy = 8
-  return { map, bumpMap, roughnessMap }
+  map.anisotropy = lightweight ? 2 : 6
+  const detail = new THREE.TextureLoader().load(path+'oak-detail-'+res+'.webp')
+  detail.anisotropy = map.anisotropy
+  function compass() {
+    ctx.save()
+    // A two-tone compass inlay is part of the oak texture. Its long point
+    // stays aligned to the same spot on the desk throughout the rotation.
+    ctx.translate(512, 512)
+    ctx.beginPath()
+    ctx.arc(0, 0, 152, 0, Math.PI * 2)
+    ctx.fillStyle = '#334f56'
+    ctx.fill()
+    ctx.lineWidth = 8
+    ctx.strokeStyle = '#e1b878'
+    ctx.stroke()
+    for (let point = 0; point < 4; point++) {
+      ctx.beginPath()
+      ctx.moveTo(-30, 0)
+      ctx.lineTo(0, point === 0 ? -134 : -88)
+      ctx.lineTo(30, 0)
+      ctx.fillStyle = point === 0 ? '#ffce81' : '#97b9b6'
+      ctx.fill()
+      ctx.rotate(Math.PI / 2)
+    }
+
+    ctx.restore()
+  }
+  compass()
+  new THREE.ImageLoader().load(path+'oak-'+res+'.webp', image=>{
+    if (disposed) return
+    ctx.drawImage(image,0,0,ctxSize,ctxSize)
+    compass()
+    map.needsUpdate=true
+  })
+  return {map, detail}
 }
 
 function createRealisticTable(): THREE.Group {
@@ -496,13 +462,13 @@ function createRealisticTable(): THREE.Group {
   const oak = createOakMaps()
   const topMat = new THREE.MeshPhysicalMaterial({
     map: oak.map,
-    bumpMap: oak.bumpMap,
-    bumpScale: 0.0012,
-    roughnessMap: oak.roughnessMap,
-    roughness: 0.42,
-    metalness: 0.04,
-    clearcoat: 0.16,
-    clearcoatRoughness: 0.22,
+    bumpMap: oak.detail,
+    bumpScale: .00053,
+    roughnessMap: oak.detail,
+    roughness: .73,
+    metalness: 0,
+    clearcoat: .27,
+    clearcoatRoughness: .19,
     envMapIntensity: 1.15,
   })
   architecture.reflectiveOak(topMat)
@@ -523,7 +489,7 @@ function createRealisticTable(): THREE.Group {
 
   // The off-centre brass cable port and the grain make the tabletop's rotation readable.
   const port = new THREE.Mesh(new THREE.CylinderGeometry(.049, .049, .006, 32),
-    new THREE.MeshStandardMaterial({ color: '#be9051', metalness: .47, roughness: .34 }))
+    new THREE.MeshStandardMaterial({ color: '#be9051', metalness: .83, roughness: .32 }))
   port.name = 'Cable port'
   port.position.set(.204, .784, .198)
   const socket = new THREE.Mesh(new THREE.CylinderGeometry(.039, .039, .004, 32),
@@ -600,7 +566,7 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
   if (role.type === 'teacher' && index % 2 === 0) {
     const laptopBase = new THREE.Mesh(
       new RoundedBoxGeometry(0.32, 0.01, 0.22, 2, 0.003),
-      new THREE.MeshStandardMaterial({ color: '#c8cdd4', metalness: 0.84, roughness: 0.24 }),
+      new THREE.MeshStandardMaterial({ color: '#c8cdd4', metalness: 0.91, roughness: 0.38 }),
     )
     laptopBase.position.set(-0.04, 0.788, 0.47)
     laptopBase.castShadow = true
@@ -608,7 +574,7 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
 
     const laptopLid = new THREE.Mesh(
       new RoundedBoxGeometry(0.32, 0.21, 0.008, 2, 0.003),
-      new THREE.MeshStandardMaterial({ color: '#bfc5cd', metalness: 0.86, roughness: 0.22 }),
+      new THREE.MeshStandardMaterial({ color: '#bfc5cd', metalness: 0.90, roughness: 0.34 }),
     )
     laptopLid.position.set(-0.04, 0.892, 0.58)
     laptopLid.rotation.x = -0.22
@@ -681,18 +647,25 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
   const glassCup = new THREE.Mesh(
     new THREE.CylinderGeometry(0.036, 0.031, 0.092, 24),
     lightweight ? new THREE.MeshStandardMaterial({
-      color: '#c2deef', transparent: true, opacity: .45, roughness: .22,
+      color: '#d7e9ed', transparent: true, opacity: .23, roughness: .11, envMapIntensity: 1.45, depthWrite:false,
     }) : new THREE.MeshPhysicalMaterial({
       color: '#f4f9ff',
       roughness: 0.06,
       metalness: 0.0,
       transmission: 0.88,
-      ior: 1.48,
+      ior: 1.51,
       thickness: 0.04,
       envMapIntensity: 1.4,
     }),
   )
   glassCup.position.set(0.24, 0.829, 0.47)
+  glassCup.material.onBeforeCompile = shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      float grazing = pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),5.);
+      outgoingLight += vec3(.30,.36,.40)*grazing;
+      diffuseColor.a = mix(diffuseColor.a,.90,grazing);
+      #include <opaque_fragment>`)
+  }
   group.add(glassCup)
   waterDetails(glassCup)
 

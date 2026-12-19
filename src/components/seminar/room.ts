@@ -1,19 +1,9 @@
 import * as THREE from 'three'
 
 function studioRug() {
-  const size=256
-  const pixels=new Uint8Array(size*size*4)
-  for(let i=0;i<size*size;i++){
-    const x=i%size, y=Math.floor(i/size)
-    const v=202+((x*479+y*83+x*y*57)%36)+((x^y)&1)*16
-    pixels.set([v,v,v,255],i*4)
-  }
-  const map=new THREE.DataTexture(pixels,size,size)
+  const map=new THREE.TextureLoader().load(import.meta.env.BASE_URL+'surfaces/rug.webp')
   map.wrapS=map.wrapT=THREE.RepeatWrapping
-  map.repeat.set(3,3)
-  map.magFilter=THREE.LinearFilter
-  map.minFilter=THREE.LinearMipmapLinearFilter
-  map.generateMipmaps=map.needsUpdate=true
+  map.repeat.set(5,5)
   const mesh=new THREE.RingGeometry(0,1.82,96,42).rotateX(-Math.PI/2)
   const points=mesh.getAttribute('position')
   const colors=new Float32Array(points.count*3)
@@ -23,7 +13,21 @@ function studioRug() {
     colors.fill(color,i*3,i*3+3)
   }
   mesh.setAttribute('color',new THREE.BufferAttribute(colors,3))
-  return new THREE.Mesh(mesh,new THREE.MeshStandardMaterial({map,color:'#588084',vertexColors:true,roughness:1}))
+  const textile=new THREE.MeshStandardMaterial({
+    map,color:'#53787b',vertexColors:true,roughness:1,bumpMap:map,bumpScale:.0032,
+  })
+  textile.onBeforeCompile = shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+      vec3 weave=texture2D(map,vMapUv).rgb;
+      diffuseColor.rgb*=clamp(.40+1.46*weave.b,.55,1.45);`)
+      .replace('#include <roughnessmap_fragment>',`
+        float roughnessFactor=.69+.30*weave.g;`)
+      .replace('#include <opaque_fragment>',`
+        float fuzz=pow(1.-max(0.,dot(normal,normalize(vViewPosition))),3.);
+        outgoingLight+=diffuseColor.rgb*fuzz*.55;
+        #include <opaque_fragment>`)
+  }
+  return new THREE.Mesh(mesh,textile)
 }
 
 const base = import.meta.env.BASE_URL + 'office/'
@@ -61,6 +65,18 @@ export function createSeminarRoom(scene: THREE.Scene, small: boolean) {
   }
   room.add(new THREE.Mesh(new THREE.PlaneGeometry(42,42).rotateX(-Math.PI/2).translate(0,-9.3,-12),
     new THREE.MeshBasicMaterial({color:'#938a80'})))
+  // Window reflections come from the current Cycles environment. No refraction pass.
+  const pane = new THREE.Mesh(new THREE.PlaneGeometry(2.04,2.09),
+    new THREE.MeshStandardMaterial({color:'#cedfeb', roughness:.09, metalness:.74,
+      transparent:true,opacity:.12,envMapIntensity:1.5,depthWrite:false}))
+  pane.position.set(0,1.68,-2.652)
+  pane.material.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      float angle=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+      diffuseColor.a+=.63*pow(angle,3.);
+      #include <opaque_fragment>`)
+  }
+  room.add(pane)
   const carpet = studioRug()
   carpet.position.y = .001
   carpet.receiveShadow = true
@@ -94,6 +110,7 @@ export function createSeminarRoom(scene: THREE.Scene, small: boolean) {
       interior.needsUpdate=true
       scene.environment=probe
       scene.environmentRotation.y=Math.PI/2
+      pane.material.opacity=dark ? .31 : .12
       facade.color.set(dark?'#30476d':'#e1edfa')
       views.value=atlas
       loaded.value=1

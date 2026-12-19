@@ -3,6 +3,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { RoleSnapshot } from '../../domain/interview'
 import { campusAppearance } from '../../services/campusAppearance'
+import { releaseTextiles } from './face'
 import { createParticipant } from './participant'
 
 const cast = ['student-m','student-f','teacher-m','teacher-f']
@@ -72,12 +73,15 @@ export function createCampusSkins(lightweight = false) {
     if (!model || !chair || Array.isArray(chair.material)) throw new Error('模型尚未加载')
     const seat = chair.clone()
     seat.material = chair.material.clone()
+    seat.material.roughness=.43
+    seat.material.envMapIntensity=.92
     seat.userData.castInstance = true
     seat.visible = seat.castShadow = seat.receiveShadow = true
     return { ...createParticipant(model, key, cloth), chair: seat }
   }
 
   function dispose() {
+    releaseTextiles()
     controller.abort()
     for (const template of models.values()) {
       template.removeFromParent()
