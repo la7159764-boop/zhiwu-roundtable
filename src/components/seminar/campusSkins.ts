@@ -31,7 +31,7 @@ export function createCampusSkins(lightweight = false) {
   async function load(key: string, path: string) {
     loading++
     try {
-      const url = import.meta.env.BASE_URL + 'models/' + path + '.glb'
+      const url = import.meta.env.BASE_URL + path + '.glb'
       const response = await fetch(url, {signal})
       if (!response.ok) throw new Error(url+' HTTP '+response.status)
       const data = await response.arrayBuffer()
@@ -49,11 +49,12 @@ export function createCampusSkins(lightweight = false) {
   }
 
   async function prepare() {
-    const [studio] = await Promise.all([
-      load('studio', 'rodin-studio'),
-      ...cast.map(key => load(key, lightweight ? 'mobile/'+key : key).catch(error => {
+    const [studio, shell] = await Promise.all([
+      load('chair','office/chair'),
+      load('room','office/shell'),
+      ...cast.map(key => load(key, 'models/'+(lightweight ? 'mobile/'+key : key)).catch(error => {
         if (signal.aborted) throw error
-        return load(key, lightweight ? key : 'mobile/'+key)
+        return load(key, 'models/'+(lightweight ? key : 'mobile/'+key))
       })),
     ])
     const prototype = studio.getObjectByName('Bentwood')
@@ -62,7 +63,7 @@ export function createCampusSkins(lightweight = false) {
     }
     chair = prototype
     chair.visible = false
-    return studio
+    return shell
   }
 
   function createSeat(role: RoleSnapshot) {

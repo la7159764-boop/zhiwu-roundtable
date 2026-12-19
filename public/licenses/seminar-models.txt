@@ -1,4 +1,4 @@
-智晤圆桌 · 校园创新工坊
+智晤圆桌 · 咨询室
 
 起坐动作控制曲线改编自 CMU Graphics Lab Motion Capture Database，编号 143_18。
 来源 https://mocap.cs.cmu.edu/subjects/143/143_18.c3d
@@ -9,7 +9,7 @@ The database was created with funding from NSF EIA-0196217.
 
 四套师生 GLB 来自项目提供的带骨骼人物模型。网页版本经过 Blender 网格简化、纹理压缩和动作适配。角色头像由这些模型渲染。人物素材不适用下方的展品授权。
 
-场景中的曲木椅、双翼飞机、机器人、相机和越野车来自 Scenario 发布的 Scenario 3D Collection。生成模型为 Hyper3D Rodin 系列。
+当前咨询室的曲木椅和旧版工坊的双翼飞机、机器人、相机和越野车来自 Scenario 发布的 Scenario 3D Collection。生成模型为 Hyper3D Rodin 系列。
 作者 Scenario
 来源 https://huggingface.co/datasets/scenario-labs/3d-collection
 授权 Creative Commons Attribution 4.0 International

@@ -18,6 +18,7 @@ export default defineConfig({
         filter(file) {
           const path = relative(source, file)
           return path !== join('models','white-person.glb') &&
+            path !== join('models','rodin-studio.glb') &&
             !(path.startsWith('portraits'+sep) && path.endsWith('.glb'))
         },
       })

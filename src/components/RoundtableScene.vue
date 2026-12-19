@@ -4,8 +4,6 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { ArrowRight, FileText, Stop, VolumeHigh } from 'reicon-vue'
-import campusURL from '../assets/seminar/hunnan.png'
-import roomURL from '../assets/seminar/seminar-room.webp'
 import type { RoleSnapshot } from '../domain/interview'
 import { avatarImage, portraitKey } from '../services/avatars'
 import { getActionBadge, getRoleTheme, type RoleThemeProfile } from '../services/roleTheme'
@@ -288,8 +286,6 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const sky = new THREE.Color()
 
 const castReady = ref(false)
-let roomPanorama: THREE.Texture
-let campusTexture: THREE.Texture | null = null
 let architecture: ReturnType<typeof createSeminarRoom>
 let disposed = false
 const lightweight = window.matchMedia('(max-width: 959px), (pointer: coarse)').matches
@@ -509,6 +505,7 @@ function createRealisticTable(): THREE.Group {
     clearcoatRoughness: 0.22,
     envMapIntensity: 1.15,
   })
+  architecture.reflectiveOak(topMat)
   const metalBaseMat = new THREE.MeshPhysicalMaterial({
     color: '#6b6863',
     roughness: 0.28,
@@ -1587,17 +1584,9 @@ onMounted(async () => {
   }
 
   // Decode the four bodies while the room, controls and lights are built.
-  const studioReady = campusSkins.prepare()
+  const shellReady = campusSkins.prepare()
   scene = new THREE.Scene()
-  const loader = new THREE.TextureLoader()
-  roomPanorama = loader.load(roomURL)
-  roomPanorama.colorSpace = THREE.SRGBColorSpace
-  roomPanorama.mapping = THREE.EquirectangularReflectionMapping
-  // Reflections use the panoramic room. The actual view is enclosed by the
-  // modeled architecture and courtyard, with sky beyond its roofline.
   scene.background = sky
-  scene.environment = roomPanorama
-  scene.environmentRotation.y = .77
 
   camera = new THREE.PerspectiveCamera(46, width / height, 0.04, 60)
   const preset = cameraPresetForMode(props.cameraMode)
@@ -1650,9 +1639,7 @@ onMounted(async () => {
   tableLight.position.set(0, 2.52, .35)
   scene.add(hemiLight, windowSunLight, faceLight, tableLight, bounce)
 
-  campusTexture = loader.load(campusURL)
-  campusTexture.colorSpace = THREE.SRGBColorSpace
-  architecture = createSeminarRoom(campusTexture)
+  architecture = createSeminarRoom(scene,lightweight)
   scene.add(architecture.room)
   turntable = new Turntable(createRealisticTable())
   peopleGroup = turntable.seats
@@ -1676,23 +1663,10 @@ onMounted(async () => {
   frameId = requestAnimationFrame(animate)
 
   try {
-    const studio = await studioReady
+    const shell = await shellReady
     if (disposed) return
-    architecture.room.add(studio)
-    const footprints: Record<string, [number,number]> = {
-      Biplane: [.68,.38], Camera: [.63,.38], Robot: [.36,.26], Rover: [.89,.43],
-    }
-    for (const [name, [width, depth]] of Object.entries(footprints)) {
-      const exhibit = studio.getObjectByName(name)
-      if (!exhibit) continue
-      const shade = new THREE.Mesh(new THREE.PlaneGeometry(width,depth),
-        new THREE.MeshBasicMaterial({map:softGlowTexture,color:'#271607',transparent:true,
-          opacity:.64,depthWrite:false}))
-      shade.rotation.x = -Math.PI/2
-      shade.position.copy(exhibit.position)
-      shade.position.y += .002
-      architecture.room.add(shade)
-    }
+    await architecture.mount(shell)
+    if (disposed) return
     castReady.value = true
     rebuildPeople()
     followSpeaker(true)
@@ -1705,7 +1679,7 @@ onMounted(async () => {
       cancelAnimationFrame(frameId)
       renderer.domElement.hidden = true
       showFallback()
-      console.warn('圆桌骨架加载失败，已切换为平面画像', error)
+      console.warn('圆桌资源加载失败，已切换为平面画像', error)
     }
   }
 })
@@ -1766,13 +1740,12 @@ onUnmounted(() => {
   }
   dialogueArcBeadMat?.dispose()
   campusSkins.dispose()
-  campusTexture?.dispose()
+  architecture?.dispose()
   if (renderer) {
     renderer.domElement.removeEventListener('pointerdown', onPointerDown)
     renderer.domElement.removeEventListener('pointerup', onPointerUp)
     renderer.domElement.removeEventListener('pointermove', onPointerMove)
     disposeObject(scene)
-    roomPanorama.dispose()
     renderer.dispose()
     renderer.domElement.remove()
   }

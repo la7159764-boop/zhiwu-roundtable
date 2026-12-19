@@ -29,9 +29,9 @@ python blender/seat_capture.py artifacts/refine/143_18.c3d
 
 Blender 在减面前细化眉骨、上下眼睑、鼻梁、鼻翼和唇部曲面。面部权重在桌面版减面时优先保留五官，移动版在此基础上再次简化。运行时使用与眼位和嘴角绑定的着色细节来补充虹膜反光、唇内阴影和说话时的牙齿明暗。每人的三角面预算保持桌面 122,000、手机 35,000。
 
-## 校园创新工坊
+## 咨询室与旧版工坊
 
-[场景资产](../public/models/rodin-studio.glb)包含 Scenario 发布的五件 Hyper3D Rodin 模型。曲木椅按座位实例化，飞机、相机、机器人和越野车固定在两侧展柜。室内结构、拱窗、展柜、灯光与地毯通过 Three.js 搭建，保留校园窗景。源资产、生成模型标识及 SHA-256 见[逐件来源](../public/models/rodin-sources.json)。Scenario 的资产按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 使用，改动和署名见[资源说明](../public/licenses/seminar-models.txt)。
+当前咨询室采用 [Blender 场景与离线光照](office.md)，只保留原来的曲木椅。旧版[工坊资产](../public/models/rodin-studio.glb)包含 Scenario 发布的五件 Hyper3D Rodin 模型。曲木椅按座位实例化，飞机、相机、机器人和越野车固定在两侧展柜。室内结构、拱窗、展柜、灯光与地毯通过 Three.js 搭建，保留校园窗景。源资产、生成模型标识及 SHA-256 见[逐件来源](../public/models/rodin-sources.json)。Scenario 的资产按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 使用，改动和署名见[资源说明](../public/licenses/seminar-models.txt)。
 
 ## 重新导出
 

@@ -130,7 +130,7 @@ test('圆桌开场等到舞台加载或降级后开放', () => {
   const scene = readFileSync(new URL('../src/components/RoundtableScene.vue', import.meta.url), 'utf8')
   assert.match(scene, /if \(!canCreateWebGLContext\(\)\) return showFallback\(\)/)
   assert.match(scene, /function showFallback\(\)[\s\S]*?stageState\.ready = true/)
-  assert.match(scene, /await studioReady[\s\S]*?rebuildPeople\(\)[\s\S]*?if \(!disposed\) stageState\.ready = true/)
+  assert.match(scene, /await shellReady[\s\S]*?rebuildPeople\(\)[\s\S]*?if \(!disposed\) stageState\.ready = true/)
   const stage = readFileSync(new URL('../src/components/PersistentRoundtable.vue', import.meta.url), 'utf8')
   assert.match(stage, /v-if="!stageState\.ready" class="studio-loading"/)
 })

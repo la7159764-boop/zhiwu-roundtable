@@ -2,15 +2,17 @@
 
 学业规划访谈仿真 App。产品需求见 [PRD.md](PRD.md)，技术设计见 [TechStack.md](TechStack.md)。
 
-## 三维圆桌与入座动画
+## 咨询室与三维圆桌
 
-[观看入座与离席](deliverables/seating-refinement/roundtable.mp4) · [半速落座特写](deliverables/seating-refinement/sit-slow.mp4) · [面部细节](deliverables/seating-refinement/faces.png) · [夜间灯光](deliverables/seating-refinement/night.jpg) · [手机画面](deliverables/seating-refinement/mobile.jpg) · [模型与动捕来源](blender/portraits.md) · [历史选版对照](deliverables/frontend-selection/README.md)
+[日夜环视实录](deliverables/office/orbit.mp4) · [Blender 源场景](blender/consulting-office.blend) · [离线光照说明](blender/office.md)
+
+[观看入座与离席](deliverables/seating-refinement/roundtable.mp4) · [半速落座特写](deliverables/seating-refinement/sit-slow.mp4) · [面部细节](deliverables/seating-refinement/faces.png) · [夜间灯光](deliverables/office/night.jpg) · [手机画面](deliverables/office/mobile.jpg) · [模型与动捕来源](blender/portraits.md) · [历史选版对照](deliverables/frontend-selection/README.md)
 
 进入「新建圆桌」选择学生画像，在「邀请导师」中邀请或移除导师。人物会走到座位、屈膝落座、收椅，离席时起身转向过道。讨论中切换发言人会带动桌面、椅子、人物和道具整体转动，房间保持固定。开启系统的减少动态效果后，人物直接到位。
 
-![智晤圆桌的校园创新工坊](deliverables/seating-refinement/day.jpg)
+![咨询室日间画面](deliverables/office/day.jpg)
 
-四套带骨骼的人物模型供 37 个角色使用。场景的曲木椅和四件展品使用 Scenario 的 Hyper3D Rodin 资产，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授权。详见[资产来源与调整记录](public/models/rodin-sources.json)。
+四套带骨骼的人物模型供 37 个角色使用。场景的曲木椅使用 Scenario 的 Hyper3D Rodin 资产，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授权。详见[资产来源与调整记录](public/models/rodin-sources.json)。
 
 ## 本地启动与真实联调
 
