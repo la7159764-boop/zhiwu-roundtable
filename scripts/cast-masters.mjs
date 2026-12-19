@@ -1,39 +1,25 @@
 // Generate an offline, skinned 100x master without shipping a half-gigabyte
 // mesh to every browser. Run from repository root with Node 22.12+.
 import { readFileSync, mkdirSync, openSync, writeFileSync, closeSync, renameSync } from 'node:fs'
-import { runInNewContext } from 'node:vm'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 
 const root = process.argv[2] || 'artifacts/masters'
 const read = file => readFileSync('public/'+file)
-const init = runInNewContext(read('draco/draco_wasm_wrapper.js')+'\nDracoDecoderModule',{console})
-const api = await init({wasmBinary:read('draco/draco_decoder.wasm')})
-const decoder = new api.Decoder()
 const names = ['POSITION','NORMAL','TEXCOORD_0','JOINTS_0','WEIGHTS_0']
 const sizes = [3,3,2,4,4]
 const n = 10
 
 function decode(json, binary, primitive) {
-  const ext = primitive.extensions.KHR_draco_mesh_compression
-  const view = json.bufferViews[ext.bufferView]
-  const start = view.byteOffset || 0
-  const mesh = new api.Mesh(), data = new api.DracoFloat32Array(), tri = new api.DracoInt32Array()
-  try {
-    assert.ok(decoder.DecodeArrayToMesh(binary.subarray(start,start+view.byteLength),view.byteLength,mesh).ok())
-    const src = names.map((name,i)=>{
-      const attr = decoder.GetAttributeByUniqueId(mesh,ext.attributes[name])
-      assert.equal(attr.num_components(),sizes[i])
-      assert.ok(decoder.GetAttributeFloatForAllPoints(mesh,attr,data))
-      return Float32Array.from({length:data.size()},(_,j)=>data.GetValue(j))
-    })
-    const indices = new Uint32Array(mesh.num_faces()*3)
-    for(let i=0;i<mesh.num_faces();i++){
-      decoder.GetFaceFromMesh(mesh,i,tri)
-      for(let k=0;k<3;k++) indices[i*3+k]=tri.GetValue(k)
-    }
-    return {src,indices}
-  } finally { for(const x of [mesh,data,tri]) api.destroy(x) }
+  const readAttr = (id, Type) => {
+    const a = json.accessors[id], v = json.bufferViews[a.bufferView]
+    assert(!v.byteStride && !a.sparse)
+    assert.equal(a.componentType,Type===Uint8Array?5121:Type===Uint32Array?5125:5126)
+    return new Type(binary.buffer,binary.byteOffset+(v.byteOffset||0)+(a.byteOffset||0),
+      a.count*({SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a.type]))
+  }
+  const src = names.map(name=>readAttr(primitive.attributes[name],name==='JOINTS_0'?Uint8Array:Float32Array))
+  return {src,indices:readAttr(primitive.indices,Uint32Array)}
 }
 
 function subdivide({src,indices}, jointCount) {
@@ -59,7 +45,7 @@ function subdivide({src,indices}, jointCount) {
     for(let k=0;k<3;k++) edges.set(edgeKey(indices[i+k],indices[i+(k+1)%3]),0)
   }
   const length=count+edges.size*(n-1)+faces*(n-1)*(n-2)/2
-  // Draco quantization perturbs even the original vertices.
+  // Normalize source skin weights and normals before interpolation.
   for(let i=0;i<count;i++){
     const m=i*4, sum=weights[m]+weights[m+1]+weights[m+2]+weights[m+3]
     assert.ok(sum>0)
@@ -146,12 +132,9 @@ function build(key){
   const prim=json.meshes[0].primitives[0]
   const input=decode(json,bin,prim)
   const arrays=subdivide(input,json.skins[0].joints.length)
-  const dracoView=prim.extensions.KHR_draco_mesh_compression.bufferView
-  delete prim.extensions
-  for(const k of ['extensionsRequired','extensionsUsed']){
-    json[k]=json[k].filter(x=>x!=='KHR_draco_mesh_compression')
-    if(!json[k].length)delete json[k]
-  }
+  const attributes = [...names.map(name=>prim.attributes[name]),prim.indices]
+  const rewritten = new Set(attributes.map(id=>json.accessors[id].bufferView))
+  assert.equal(rewritten.size,6)
   let total=0
   const blocks=[]
   function append(data,target){
@@ -162,18 +145,18 @@ function build(key){
     if(total%4){blocks.push(Buffer.alloc(4-total%4));total+=4-total%4}
     return view
   }
-  json.bufferViews=json.bufferViews.map((v,i)=>i===dracoView?null:append(bin.subarray(v.byteOffset||0,(v.byteOffset||0)+v.byteLength),v.target))
+  json.bufferViews=json.bufferViews.map((v,i)=>rewritten.has(i)?null:append(bin.subarray(v.byteOffset||0,(v.byteOffset||0)+v.byteLength),v.target))
   arrays.forEach((attr,i)=>{
     const acc=json.accessors[i===5?prim.indices:prim.attributes[names[i]]]
     const view=append(attr,i===5?34963:34962)
     if(i===0){
-      json.bufferViews[dracoView]=view;acc.bufferView=dracoView
+      json.bufferViews[acc.bufferView]=view
       acc.min=[Infinity,Infinity,Infinity];acc.max=[-Infinity,-Infinity,-Infinity]
       for(let j=0;j<attr.length;j++){
         acc.min[j%3]=Math.min(acc.min[j%3],attr[j]);acc.max[j%3]=Math.max(acc.max[j%3],attr[j])
       }
       assert.ok([...acc.min,...acc.max].every(Number.isFinite))
-    }else acc.bufferView=json.bufferViews.push(view)-1
+    }else json.bufferViews[acc.bufferView]=view
     acc.count=attr.length/(sizes[i]||1)
     acc.componentType=i===5?5125:i===3?5121:5126
     if(i===5){delete acc.min;delete acc.max}
@@ -193,4 +176,3 @@ function build(key){
 }
 mkdirSync(join(root,'mobile'),{recursive:true})
 for(const prefix of ['mobile/',''])for(const role of ['student-f','student-m','teacher-f','teacher-m'])build(prefix+role)
-api.destroy(decoder)

@@ -2,7 +2,11 @@
 
 学业规划访谈仿真 App。产品需求见 [PRD.md](PRD.md)，技术设计见 [TechStack.md](TechStack.md)。
 
-## 咨询室与三维圆桌
+## 校园师生与咨询室
+
+[四人圆桌](deliverables/campus/day.jpg) · [六种情绪实录](deliverables/campus/replies.mp4) · [四款人物近景](deliverables/campus/actors.jpg) · [百倍模型生成与验收](deliverables/campus/README.md)
+
+## 咨询室与三维圆桌（历史版本）
 
 [日夜环视实录](deliverables/office/orbit.mp4) · [Blender 源场景](blender/consulting-office.blend) · [离线光照说明](blender/office.md)
 

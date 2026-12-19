@@ -29,8 +29,8 @@ def verify(path, triangles):
     assert indices.max() < count
     assert all(len(x) == count and np.isfinite(x).all() for x in attrs.values())
     skin = doc['skins'][0]
-    assert len(skin['joints']) == 52 and attrs['JOINTS_0'].max() < 52
-    assert accessor(skin['inverseBindMatrices']).shape == (52, 16)
+    assert len(skin['joints']) == 16 and attrs['JOINTS_0'].max() < 16
+    assert accessor(skin['inverseBindMatrices']).shape == (16, 16)
     assert np.allclose(attrs['WEIGHTS_0'].sum(1), 1, atol=.0001)
     assert attrs['WEIGHTS_0'].min() >= 0
     print(path, count, 'vertices', triangles, 'triangles OK', flush=True)
@@ -42,6 +42,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', nargs='?', type=Path, default=Path('artifacts/masters'))
     root = parser.parse_args().root
-    for prefix, triangles in [('', 12_200_000), ('mobile', 3_500_000)]:
+    for prefix in ('', 'mobile'):
         for role in ('student-f', 'student-m', 'teacher-f', 'teacher-m'):
+            with (Path('public/models') / prefix / (role + '.glb')).open('rb') as source:
+                header = source.read(20)
+                doc = json.loads(source.read(int.from_bytes(header[12:16], 'little')))
+                triangles = doc['accessors'][doc['meshes'][0]['primitives'][0]['indices']]['count'] // 3 * 100
             verify(root / prefix / (role + '-100x.glb'), triangles)

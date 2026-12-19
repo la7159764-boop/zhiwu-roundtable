@@ -50,7 +50,8 @@ export function createCampusSkins(lightweight = false, previewMaster?: 'desktop'
     }
   }
 
-  async function prepare() {
+  async function prepare(previewRole?: RoleSnapshot) {
+    const selected = import.meta.env.DEV && previewRole ? [campusAppearance(previewRole).model] : cast
     const cloth = surface('cloth.webp', '#af7680')
     textile = cloth.texture
     textile.wrapS = textile.wrapT = RepeatWrapping
@@ -58,9 +59,9 @@ export function createCampusSkins(lightweight = false, previewMaster?: 'desktop'
       load('chair','office/chair'),
       load('room','office/shell'),
       cloth.ready,
-      ...cast.map(async key => {
+      ...selected.map(async key => {
         // Only the single-actor development preview opts into a full master.
-        if (import.meta.env.DEV && previewMaster && key === 'teacher-f') {
+        if (import.meta.env.DEV && previewMaster && previewRole) {
           const path = previewMaster === 'mobile' ? 'mobile/' : ''
           return load(key, 'artifacts/masters/' + path + key + '-100x')
         }

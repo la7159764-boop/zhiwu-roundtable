@@ -90,9 +90,11 @@ export function bindFace(material: MeshStandardMaterial, model: string, cloth: n
           *(1.-smoothstep(.014,.085,luminance))*(1.-smoothstep(.01,.07,bindPoint.z));
         float fabric=garment*(1.-warm)*(1.-hair);
         float skin=warm*(1.-hair*(1.-smoothstep(.10,.28,luminance)));
+        // Keep suit lapels, skirt and trousers matte. Shirts use the jersey channel.
         float wool=1.-smoothstep(.07,.38,luminance);
-        vec3 strands=texture2D(textile,vMapUv*11.).rgb;
-        float thread=mix((strands.r-.685)*1.85,(strands.g-.462)*1.68,wool);
+        float tailoring = seatedRig ? max(wool,1.-smoothstep(.56,.64,bindPoint.y)) : wool;
+        vec3 strands=texture2D(textile,vMapUv*mix(9.,13.,tailoring)).rgb;
+        float thread=mix((strands.r-.685)*1.85,(strands.g-.462)*1.68,tailoring);
         diffuseColor.rgb*=1.+fabric*clamp(thread,-.24,.22);
         float mask = 1. - darkSuit * smoothstep(.025,.16,diffuseColor.r);
         mask *= 1. - smoothstep(.035,.10,diffuseColor.r - diffuseColor.b);
@@ -100,9 +102,12 @@ export function bindFace(material: MeshStandardMaterial, model: string, cloth: n
         // Keep eyelids, irises, mouth, clothing and non-skin pixels intact.
         vec2 eyeOffset = vec2(abs(lip.x)-(seatedRig ? .032 : .0367),bindPoint.y-faceReference.z);
         float eyeGuard = 1.-smoothstep(1.,1.45,length(eyeOffset/vec2(.025,.019)));
+        // Retain painted lash contrast in soft room lighting.
+        float orbit = eyeGuard*lip.z*(1.-smoothstep(.20,.62,luminance));
+        if (seatedRig) diffuseColor.rgb*=1.-.22*orbit;
         float mouthGuard = 1.-smoothstep(1.,1.4,length(lip.xy/vec2(.032,.014)));
         float dermis = skin*(1.-max(eyeGuard,mouthGuard));
-        diffuseColor.rgb *= mix(vec3(1.),vec3(.83,.76,.73),
+        diffuseColor.rgb *= mix(vec3(1.),vec3(.80,.70,.65),
           dermis*headZone*smoothstep(.30,.70,luminance));
         // Fade each octave before a pixel covers an entire feature. Derivatives
         // stay outside divergent branches, including the animated mouth below.
@@ -148,13 +153,15 @@ export function bindFace(material: MeshStandardMaterial, model: string, cloth: n
           diffuseColor.rgb = mix(diffuseColor.rgb,inner,opening*lip.z);
         }`)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-        roughnessFactor=mix(roughnessFactor,.78+.10*wool+.10*thread,fabric);
+        roughnessFactor=mix(roughnessFactor,.72+.15*tailoring+.10*thread,fabric);
 
         // Slightly smoother forehead and nose, with bounded specular contrast.
         float centerZone = lip.z*(1.-smoothstep(.012,.033,abs(lip.x)))
           *smoothstep(.006,.04,lip.y);
         float skinRoughness = .52-.052*centerZone+clamp(${skinResponse}*variation,-.105,.105);
         roughnessFactor=mix(roughnessFactor,skinRoughness,dermis);`)
+      .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+        metalnessFactor *= 1.-max(dermis,fabric);`)
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
         // Project bind-space height changes onto the deformed surface, after
         // the model's own normal map and before Three evaluates direct/IBL light.

@@ -33,6 +33,7 @@ import '../styles/interview-stage.css'
 
 const props = withDefaults(defineProps<{
   roles: RoleSnapshot[]
+  portraitPreview?: boolean
   previewMaster?: 'mobile' | 'desktop'
   sceneKey?: string
   turnId?: string
@@ -445,7 +446,6 @@ function createOakMaps() {
       ctx.fill()
       ctx.rotate(Math.PI / 2)
     }
-
     ctx.restore()
   }
   compass()
@@ -955,6 +955,12 @@ function cameraPresetForMode(mode: StageCameraMode): CameraPreset {
     Math.max(3.25, halfWidth / (Math.tan(THREE.MathUtils.degToRad(fov / 2)) * aspect))
 
   if (mode === 'student-third-person') {
+    if (import.meta.env.DEV && props.portraitPreview) {
+      return { azimuth: -.065, radius: 3.25, y: 1.29, targetX: 0, targetY: 1.12, targetZ: -.95, fov: Math.max(9, 7/aspect) }
+    }
+    if (import.meta.env.DEV && props.sceneKey === 'replay:mood') {
+      return { azimuth: -.095, radius: 3.25, y: 1.36, targetX: 0, targetY: 1, targetZ: -.87, fov: Math.max(16, 17/aspect) }
+    }
     const fov = 28
     return { azimuth: -.18, radius: fit(.54, fov), y: 1.42, targetX: 0, targetY: .95, targetZ: -.82, fov }
   }
@@ -1572,7 +1578,9 @@ onMounted(async () => {
   }
 
   // Decode the four bodies while the room, controls and lights are built.
-  const shellReady = campusSkins.prepare()
+  const shellReady = campusSkins.prepare(
+    import.meta.env.DEV && props.sceneKey === 'replay:mood' && props.roles.length === 1 ? props.roles[0] : undefined,
+  )
   scene = new THREE.Scene()
   scene.background = sky
 

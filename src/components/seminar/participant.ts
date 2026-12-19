@@ -181,7 +181,7 @@ export function createParticipant(template: Group, model: string, cloth: number[
           .add(dir.subVectors(midBack.pos,spine.pos).applyQuaternion(spine.delta)).add(spine.pos)
       } else shoulder.add(chest.pos)
       const elbowHeight = (shoulder.y + aim.y * leg.upperLength)*scale + rootY
-      const incline = MathUtils.clamp(((seated ? .858 : .831)-elbowHeight)/(scale*leg.foreLength), .025, .65)
+      const incline = MathUtils.clamp(((seated ? .826 : .831)-elbowHeight)/(scale*leg.foreLength), seated ? -.19 : .025, .65)
       const rest = lerp(.18+.19*swing,motion[offset+1],weight)
       const bend = lerp(rest,Math.PI/2+incline+.18*(1-reach),fold)
       aim.set(sign*lerp(.04,-.32,reach),-Math.cos(bend),Math.sin(bend))

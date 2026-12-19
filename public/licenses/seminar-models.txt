@@ -7,7 +7,10 @@ The database was created with funding from NSF EIA-0196217.
 使用说明 https://mocap.cs.cmu.edu/
 曲线经过滤波、局部坐标转换、重采样并按本项目骨架进行调整。不得单独转售动捕数据。
 
-四套师生 GLB 来自项目提供的带骨骼人物模型。网页版本经过 Blender 网格简化、纹理压缩和动作适配。角色头像由这些模型渲染。人物素材不适用下方的展品授权。
+四套师生 GLB 来自 wssss555 提交的项目 PR #5，桌面文件保留原始版本。
+https://github.com/7sevenLeaf/zhiwu-roundtable/pull/5
+源提交 fef3443c29e0776a483d4ab1c545a962a8bc059e
+移动文件经过保留 UV 接缝的减面和贴图缩放。网页适配 16 关节骨架并增强人物着色。人物素材不适用下方的展品授权。
 
 当前咨询室的曲木椅和旧版工坊的双翼飞机、机器人、相机和越野车来自 Scenario 发布的 Scenario 3D Collection。生成模型为 Hyper3D Rodin 系列。
 作者 Scenario
