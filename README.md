@@ -2,7 +2,15 @@
 
 学业规划访谈仿真 App。产品需求见 [PRD.md](PRD.md)，技术设计见 [TechStack.md](TechStack.md)。
 
-## 校园师生与咨询室
+## 全身骨架与独立服装
+
+[Blender 材质预览实录](deliverables/anatomy/material-preview.mp4) · [圆桌实景](deliverables/anatomy/day.jpg) · [可编辑源文件](blender/fullbody/) · [结构、来源与复测说明](deliverables/anatomy/README.md)
+
+网页默认从 `public/anatomy/` 加载四套新模型。所有角色共用四款体型，保留独立服装蒙皮、表情和整桌旋转。Blender 文件包含完整身体、独立布料与碰撞修改器。
+
+## 校园师生与咨询室（历史 PR #5）
+
+[原始建模对照视频](deliverables/campus/original-pr5.mp4)
 
 [四人圆桌](deliverables/campus/day.jpg) · [六种情绪实录](deliverables/campus/replies.mp4) · [四款人物近景](deliverables/campus/actors.jpg) · [百倍模型生成与验收](deliverables/campus/README.md)
 

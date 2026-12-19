@@ -15,6 +15,7 @@ frames=240
 i=0
 stage=0
 f=0
+previous=None
 pi=math.pi
 
 
@@ -81,7 +82,7 @@ def move(areas,frame):
 
 
 def tick():
-    global stage,i,f
+    global stage,i,f,previous
     try:
         if stage==0:
             selected=set(sys.argv[sys.argv.index('--')+1:]).intersection(KEYS) if '--' in sys.argv else set()
@@ -125,7 +126,14 @@ def tick():
                 stage=3
                 return .8
             name=folder/('%04d.png'%(i*frames+f))
+            # A window can be occluded or minimized between timer calls.
+            # Force redraw before reading the framebuffer and reject stale frames.
+            bpy.ops.wm.redraw_timer(type='DRAW_WIN_SWAP',iterations=2)
             bpy.ops.screen.screenshot(filepath=str(name))
+            current=name.read_bytes()
+            if current==previous:
+                raise RuntimeError('Frozen viewport: '+name.name)
+            previous=current
             if f%48==0: print(KEYS[i],f,flush=True)
             f+=60 if sample else 1
             if f>=frames:
@@ -133,7 +141,7 @@ def tick():
                 i+=1
                 return .18
             move(areas,f)
-            return .55 if sample else .072
+            return .55 if sample else .012
     except Exception:
         traceback.print_exc()
         bpy.ops.wm.quit_blender()
