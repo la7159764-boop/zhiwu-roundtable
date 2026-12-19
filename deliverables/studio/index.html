@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#17221e">
+<link rel="icon" href="data:,">
+<title>智晤圆桌 · 校园咨询室</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif;color:#fff9ec;background:#111815;--gold:#efd9aa}
+body{margin:0;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer;border:none;background:transparent;touch-action:manipulation}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+button:hover{color:var(--gold)}
+[hidden]{display:none!important}
+#stage,canvas,#image,main{width:100%;height:100%;position:absolute;inset:0}
+#stage{overflow:hidden;touch-action:none}
+canvas{cursor:grab}canvas:active{cursor:grabbing}
+#image{object-fit:contain;user-select:none;transform-origin:center;cursor:zoom-in}
+#image.zoom{cursor:grab}
+header,footer{position:fixed;left:0;right:0;display:flex;align-items:center;gap:18px;pointer-events:none}
+header{top:0;padding:25px 3vw 62px;background:linear-gradient(#09110eb5,transparent)}
+footer{bottom:0;display:block;padding:80px 3vw max(22px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#0c1411c9 56%,#0a110fee)}
+button,nav{pointer-events:auto}
+.brand{font:600 21px/1.3 "STSong",SimSun,serif;letter-spacing:.14em}
+.small{font-size:12px;letter-spacing:.16em;color:var(--gold)}
+.spacer{flex:1}
+.btn{display:flex;justify-content:center;align-items:center;border:1px solid #fffbef66;border-radius:30px;background:#131b174d;backdrop-filter:blur(8px);height:40px;min-width:40px;padding:0 14px;font-size:13px;gap:6px}
+.btn:hover,.btn[aria-pressed=true]{background:#fcf4de;color:#162119}
+.row{display:flex;align-items:center;gap:12px}
+#caption{font:500 clamp(19px,2.1vw,30px)/1.45 "STSong",SimSun,serif;letter-spacing:.09em}
+#hint{font-size:12px;color:#edead6;margin-left:10px}
+#num{font:13px/1.4 ui-monospace,monospace;letter-spacing:.12em;color:var(--gold)}
+#tools .btn{padding:0;font-size:21px;width:38px;height:38px;min-width:38px}
+#tools .home{font-size:13px;width:60px}
+nav{display:flex;overflow:auto;gap:10px;padding:7px 2px 4px;margin-top:8px;scrollbar-width:none}
+nav button{position:relative;flex:1;min-width:75px;border-radius:5px;padding:0;overflow:hidden;height:clamp(48px,5vw,72px);isolation:isolate;background:#26382f}
+nav img{width:100%;height:100%;object-fit:cover;opacity:.72;display:block}
+nav span{position:absolute;inset:0;display:flex;justify-content:center;align-items:end;padding-bottom:5px;font-size:12px;letter-spacing:.08em;text-shadow:0 1px 3px #111;background:linear-gradient(transparent,#0d191690)}
+nav button:hover img,nav button[aria-current=true] img{opacity:1}
+nav button[aria-current=true]::after{content:"";position:absolute;inset:0;border:2px solid var(--gold);border-radius:5px}
+#notice{position:absolute;inset:46% 5% auto;text-align:center;color:#fdf5dd;text-shadow:0 2px 6px black}
+body.clean header,body.clean footer{display:none}
+body.plan:not(.clean) #image{top:80px;height:calc(100% - 174px)}
+body.plan header,body.plan footer{background:none}
+body.plan nav{display:none}
+@media(orientation:portrait){
+ body:not(.plan):not(.clean) #image{object-fit:contain}
+ body:not(.plan):not(.clean) footer{padding-bottom:max(22px,env(safe-area-inset-bottom))}
+}
+#show{position:fixed;bottom:18px;right:24px;opacity:.65}
+body:not(.clean) #show{display:none}
+@media(max-width:760px){
+header{padding:18px 16px 36px;gap:8px}
+.brand{font-size:18px} .small,#hint{display:none}
+footer{padding:42px 14px max(14px,env(safe-area-inset-bottom))}
+.row{gap:7px}nav{gap:7px}
+#caption{font-size:18px}#num{font-size:11px}
+.btn{height:36px;min-width:36px;padding:0 11px}
+#tools .btn{min-width:32px;width:32px;height:32px}
+#tools .home{width:45px}
+}
+#book{position:fixed;padding:0;inset:0;margin:auto;width:100vw;height:100dvh;max-width:none;max-height:none;background:radial-gradient(ellipse at 48% 43%,#394940,#172620 64%,#101a17);color:#fff9ec;border:0}
+#book[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:6px;padding:22px 4vw 34px}
+#book canvas{position:relative;width:100%;height:100%;touch-action:none;min-height:0}
+#book section{display:flex;align-items:center;gap:20px;flex-wrap:wrap;justify-content:center}
+#book label{display:flex;align-items:center;gap:12px}
+#book output{font:14px monospace;color:var(--gold);min-width:78px}
+#book input{accent-color:var(--gold);width:clamp(95px,14vw,240px)}
+#book .meta{color:#dac69c;font-size:13px;margin-top:9px}
+@media(max-width:760px){
+ #book[open]{padding:18px 14px 25px}
+ #book section{gap:13px}
+ #book label{width:100%;justify-content:center}
+ #book input{width:41vw}
+ #book .meta{font-size:11px}
+ header .btn{padding:0 9px;font-size:12px}
+}
+</style>
+<main>
+<div id="stage"><img id="image" alt="" draggable="false" hidden><canvas aria-label="拖动旋转，滚轮缩放" hidden></canvas></div>
+<div id="notice" role="status">正在打开咨询室…</div>
+<header><div class="brand">智晤圆桌</div><div class="small">校园咨询室　/　C 207</div><div class="spacer"></div>
+<button class="btn" id="inspect" hidden>逐页查看</button><button id="plan" class="btn" aria-pressed="false">平面图</button><button id="hide" class="btn" title="按 H 切换">纯净查看</button></header>
+<footer>
+<div class="row"><span id="num"></span><span id="caption" aria-live="polite"></span><span id="hint"></span><div class="spacer"></div>
+<div id="tools" class="row"><button class="btn" id="minus" aria-label="缩小">−</button><button class="btn home" id="reset">复位</button><button class="btn" id="plus" aria-label="放大">+</button></div></div>
+<nav aria-label="镜头"></nav>
+</footer>
+<button id="show" class="btn">显示菜单</button>
+</main>
+<dialog id="book" aria-labelledby="booktitle">
+ <div class="row"><div><div class="brand" id="booktitle">档案册 · 北侧书柜</div>
+ <div class="meta">184 张纸　/　单张约 0.14 mm　/　拖动旋转</div></div>
+ <div class="spacer"></div><button id="close" class="btn">返回</button></div>
+ <canvas aria-label="书脊、封板和逐张纸芯的三维拆解"></canvas>
+ <section>
+  <label>选纸<input type="range" min="1" max="184" value="92" id="sheet"><output for="sheet"></output></label>
+  <label>展开<input type="range" min="0" max="174" value="122" id="gap"></label>
+  <button id="bound" class="btn">合上</button><button id="origin" class="btn">复位</button>
+ </section>
+</dialog>
+<script>
+const assets = {} /* packed studio */
+const shots=[
+ ['room','全景','窗前圆桌'],['panorama','360°','环视房间'],['corner','休息角','窗畔休息角'],
+ ['table','桌面','四人会谈'],['guide','手记','林间散步'],['library','书架','胡桃木藏书柜'],
+ ['paper','书口','纸张与布面'],['detail','微距','逐页切边'],['tea','茶席','青瓷与暖灯'],['entry','入口','入室与陈列']
+]
+const $=s=>document.querySelector(s)
+const img=$('#image'),canvas=$('canvas'),stage=$('#stage'),nav=$('nav')
+const src=n=>assets[n]||(n==='plan'?'plan.svg':n+'.webp')
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v))
+let active=0,plan=false,gl=null,pano=null,pending=0,angle=.116,pitch=-.16,zoom=1,dx=0,dy=0
+function draw(){
+ if(!canvas.hidden && gl){
+   const d=Math.min(2,devicePixelRatio)
+   const w=Math.floor(innerWidth*d),h=Math.floor(innerHeight*d)
+   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h)}
+   gl.uniform4f(gl.params,angle,pitch,w/h,Math.min(1.02,Math.max(.53,.96*h/w))/zoom)
+   gl.drawArrays(gl.TRIANGLES,0,3)
+ }else{
+   dx=clamp(dx,-innerWidth*(zoom-1)/2,innerWidth*(zoom-1)/2)
+   dy=clamp(dy,-innerHeight*(zoom-1)/2,innerHeight*(zoom-1)/2)
+   img.style.transform='translate('+dx+'px,'+dy+'px) scale('+zoom+')'
+   img.classList.toggle('zoom',zoom>1)
+ }
+}
+function setup(){
+ gl=canvas.getContext('webgl2',{alpha:false,antialias:false,preserveDrawingBuffer:true})
+ if(!gl)throw Error('WebGL2')
+ const p=gl.createProgram()
+ function shader(type,source){
+   const s=gl.createShader(type)
+   gl.shaderSource(s,source)
+   gl.compileShader(s)
+   if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s))
+   gl.attachShader(p,s)
+ }
+ shader(gl.VERTEX_SHADER,`#version 300 es
+ out vec2 uv;
+ void main(){
+  uv=vec2(gl_VertexID==1?3.0:-1.0,gl_VertexID==2?3.0:-1.0);
+  gl_Position=vec4(uv,0.,1.);
+ }`)
+ shader(gl.FRAGMENT_SHADER,`#version 300 es
+ precision highp float;
+ in vec2 uv;
+ uniform vec4 view;
+ uniform sampler2D panorama;
+ out vec4 color;
+ void main(){
+   vec3 ray=normalize(vec3(uv.x*view.z*view.w,uv.y*view.w,1.));
+   float a=view.y;
+   vec3 d=vec3(ray.x,cos(a)*ray.y+sin(a)*ray.z,cos(a)*ray.z-sin(a)*ray.y);
+   vec2 p=vec2(.5+(atan(d.x,d.z)+view.x)/6.283185307,.5-asin(clamp(d.y,-1.,1.))/3.14159265);
+   color=texture(panorama,p);
+ }`)
+ gl.linkProgram(p)
+ if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error('Link')
+ gl.useProgram(p)
+ gl.params=gl.getUniformLocation(p,'view')
+ gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT)
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,pano)
+ if(gl.getError()!==gl.NO_ERROR)throw Error('Texture')
+}
+function reset(){
+ angle=.116;pitch=-.16;zoom=1;dx=dy=0;draw()
+}
+function scale(f){
+ zoom=clamp(zoom*f,canvas.hidden?1:.62,canvas.hidden?5:3.2)
+ draw()
+}
+async function select(i,isPlan=false){
+ const token=++pending
+ active=(i+shots.length)%shots.length
+ plan=isPlan
+ document.body.classList.toggle('plan',isPlan)
+ const [key,,title]=plan?['plan','','房间平面图']:shots[active]
+ $('#caption').textContent=title
+ $('#num').textContent=plan?'6.60 × 6.80 m':String(active+1).padStart(2,'0')+' / '+shots.length
+ $('#hint').textContent=key==='panorama'?'拖动环视 · 滚轮缩放':'点击放大 · 双击复位'
+ $('#plan').setAttribute('aria-pressed',plan)
+ $('#plan').textContent=plan?'返回房间':'平面图'
+ for(const [j,b] of [...nav.children].entries())b.setAttribute('aria-current',!plan&&j===active)
+ nav.children[active].scrollIntoView({block:'nearest',inline:'nearest'})
+ const photo=new Image()
+ photo.src=src(key)
+ $('#notice').textContent='载入中…'
+ try{await photo.decode()}catch{
+   if(token===pending)$('#notice').textContent='此视图暂时无法打开，请选择其他镜头。'
+   return
+ }
+ if(token!==pending)return
+ let sphere=key==='panorama'
+ if(sphere&&!pano){
+   try{pano=photo;setup()}catch{sphere=false;pano=null;gl=null;$('#hint').textContent='当前设备显示展开图'}
+ }
+ canvas.hidden=!sphere;img.hidden=sphere
+ if(!sphere){img.src=photo.src;img.alt=title}
+ $('#notice').textContent=''
+ reset()
+}
+for(const [i,[key,label,title]] of shots.entries()){
+ const b=document.createElement('button'),thumb=new Image(),text=document.createElement('span')
+ thumb.src=src(key);thumb.alt='';thumb.draggable=false
+ text.textContent=label;b.title=title;b.append(thumb,text);b.onclick=()=>select(i)
+ nav.append(b)
+}
+const pts=new Map()
+let moved=false
+stage.onpointerdown=e=>{
+ stage.setPointerCapture(e.pointerId)
+ pts.set(e.pointerId,[e.clientX,e.clientY])
+ moved=pts.size>1
+}
+stage.onpointermove=e=>{
+ if(!pts.has(e.pointerId))return
+ const [x,y]=pts.get(e.pointerId),u=e.clientX,v=e.clientY
+ if(!moved&&Math.hypot(x-u,y-v)<4)return
+ moved=true
+ pts.set(e.pointerId,[u,v])
+ if(pts.size===2){
+   const [a,b]=[...pts].find(([id])=>id!==e.pointerId)[1]
+   scale(Math.hypot(a-u,b-v)/Math.max(1,Math.hypot(a-x,b-y)))
+ }else if(canvas.hidden){dx+=u-x;dy+=v-y;draw()}
+ else{
+   const k=1.5/(innerHeight*zoom)
+   angle-=(u-x)*k;pitch=clamp(pitch+(v-y)*k,-1.52,1.52);draw()
+ }
+}
+stage.onpointerup=e=>{
+ pts.delete(e.pointerId)
+ if(!moved&&!pts.size&&canvas.hidden){if(zoom>1)reset();else scale(1.75)}
+}
+stage.onpointercancel=e=>pts.delete(e.pointerId)
+stage.ondblclick=reset
+stage.onwheel=e=>{e.preventDefault();scale(Math.exp(-e.deltaY*.0014))}
+$('#minus').onclick=()=>scale(.8)
+$('#plus').onclick=()=>scale(1.25)
+$('#reset').onclick=reset
+$('#plan').onclick=()=>select(active,!plan)
+$('#hide').onclick=$('#show').onclick=()=>document.body.classList.toggle('clean')
+window.onresize=draw
+window.onkeydown=e=>{
+ if(e.key==='ArrowRight')select(active+1)
+ if(e.key==='ArrowLeft')select(active-1)
+ if(e.key==='Escape'){document.body.classList.remove('clean');if(plan)select(active);else reset()}
+ if(e.key.toLowerCase()==='h')$('#hide').click()
+ if(e.key==='+'||e.key==='=')scale(1.25)
+ if(e.key==='-')scale(.8)
+}
+select(innerHeight>innerWidth?1:0)
+</script>
+<script src="archive.js"></script>
+<script src="book.js"></script>
+</html>

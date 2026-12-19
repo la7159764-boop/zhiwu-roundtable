@@ -1,49 +1,32 @@
 # 未完成断点工作（WIP Checkpoint）
 
-> 人物高模、皮肤和回答动作已完成本轮实现与本地验证，尚未完成真机及现场访谈验收。保留原分支，不直接合并主线。
+> 校园咨询室的 Blender 高模和独立查看器已完成。原多人会谈仍使用轻量烘焙场景。新布局的实时替换工作留在独立分支，未合并主线。
 
-- **断点分支** [codex/frontend-best-wip-20261219-03](https://github.com/la7159764-boop/zhiwu-roundtable/tree/codex/frontend-best-wip-20261219-03)
-- **基线** [4b41a43 · 上一轮断点及咨询室验证](https://github.com/la7159764-boop/zhiwu-roundtable/blob/4b41a43c085e995c0737d05b61a8a1b64ce76052/WIP_CHECKPOINT.md)
-- **保存日期** 2026-12-19。预览见 [六种情绪动作视频](deliverables/emotions/replies.mp4)。
+- **断点分支** [codex/frontend-best-wip-20261219-04](https://github.com/la7159764-boop/zhiwu-roundtable/tree/codex/frontend-best-wip-20261219-04)
+- **上一轮** [e17dfbb · 人物高模、皮肤材质与回答动作](https://github.com/la7159764-boop/zhiwu-roundtable/blob/e17dfbbe1982472c4b4f4a7aa34e56f29307284d/WIP_CHECKPOINT.md)
+- **保存日期** 2026-12-20。制作基于上游主线和两个公开 Fork 共 22 个分支头，见[逐分支核查表](blender/scene-sources.md)。
 
-## 人物网格与材质
+![圆桌及休息角](deliverables/studio/room.webp)
 
-四套人物各有两档来源，桌面档每人 122,000 → 12,200,000 个三角面，移动来源每人 35,000 → 3,500,000 个三角面。八个 GLB 合计 62,800,000 个三角面，2,408,349,120 字节。高模保存在生成机器的桌面目录 `zhiwu-roundtable-人物100x`。仓库只提交生成和校验代码。开发预览可按需加载一人，正常多人场景保留原始面数以控制显存，使用更新的实时皮肤与动作。
+## 从这里打开
 
-[生成器](scripts/cast-masters.mjs) 按每条边十等分重建三角形，沿共享边复用顶点，使用顶点切平面投影改善曲面，位移上限 0.6 毫米。保留 UV、原有贴图、52 个关节和绑定矩阵，每个顶点保留最强的四路权重并归一化。没有替换人物身份贴图。使用 Blender 导入 GLB 时可查看模型和骨骼；下述着色细节由前端运行。
+|用途|文件|
+|---|---|
+|继续建模|[可编辑场景，已内嵌贴图](blender/studio.blend)|
+|看平面布局|[尺寸与入室动线](deliverables/studio/plan.svg)|
+|检查细节|[手记跨页](deliverables/studio/guide.webp) · [藏书](deliverables/studio/library.webp) · [纸边微距](deliverables/studio/detail.webp) · [茶席](deliverables/studio/tea.webp)|
+|环视与拆书|[独立查看器](deliverables/studio/index.html) · [全景展开图](deliverables/studio/panorama.webp)|
+|重建与复测|[来源、制作步骤与镜头参数](blender/studio.md) · [几何统计](deliverables/studio/inventory.json) · [素材署名](deliverables/studio/CREDITS.md)|
 
-[皮肤着色](src/components/seminar/face.ts) 在蒙皮前记录模型坐标，引入约 9 mm 的肤色起伏与 1.35 mm 的毛孔信号。局部粗糙度对纹理偏差的中性点斜率从 0.08 提升到 0.80，最大偏移 ±0.105。眼唇遮罩、法线扰动限幅和远距离衰减用于控制闪烁。十倍指局部响应，未将灯光、亮度或全场材质乘十。
+运行 `npm run dev:frontend` 后访问 `/deliverables/studio/index.html`。也可以运行 `python blender/studio_pack.py`，双击 `artifacts/studio/Zhiwu-Studio.html` 离线查看。打包使用 Pillow，已有仓库内 WebP 时无需运行 Blender。按 H 隐藏界面，左右键切换镜头，点「逐页查看」拆解一册 184 张纸的书。
 
-## 回答动作
+## 资产和验证
 
-| 回答状态 | 发言动作 |
-| --- | --- |
-| 平静阐述 | 右手分拍解释，停顿后回落 |
-| 好奇追问 | 向前倾身，侧头抬腕 |
-| 兴奋分享 | 先抬头，双手展开后点头 |
-| 温和鼓励 | 缓慢点头，单手轻展 |
-| 专注分析 | 视线下移，短促两拍强调 |
-| 谨慎回应 | 微低头，双手收近后缓慢抬手 |
+- 房间净尺寸 6.60 × 6.80 × 3.17 米，保留原项目四席锚点和桌面高度。书柜、帘布、茶席、休息角、入口陈列和桌上物件独立建模。室外远景使用校园图片，窗前树叶为三维几何。
+- Blender 5.3.1 读回 2,321 个对象和 1,568,128 个三角面，11 张使用中的图像均已内嵌。10 个机位包含 9 张静帧和 1 张 4096 × 2048 全景。
+- 126 册书共 22,368 张闭合纸张，另有三本线圈本和一本手记，共 22,692 张。纸张独立连通，同册共用一个网格对象。闭合边、正厚度和层间距检查通过。独立审核复核了藏书与手记的连通分量及非流形边。
+- Node 测试 58 项通过，类型检查与 Vite 构建通过。Edge 桌面和手机尺寸模拟检查了离线载入、环视缩放、平面图、选纸与合上。手机尺寸使用浏览器模拟，未在物理手机上验证。
 
-[情绪映射](src/services/replyMood.ts) 使用回答的 level、label、dominantDim 与可选 polarity，缺省时参考提问及证据。负面回答不再套用微笑。朗读沿用对应回答的情绪和独立播放编号。入座前不消耗发言动作，长回答采用减弱的后续节拍。启用减少动态时保持静止。
+## 下一步
 
-## 重建与验证
-
-在仓库根目录运行。生成八份模型约需 2.5 GB 可用空间。校验脚本需要 NumPy。仅查看实时版可跳过高模生成和校验。
-
-```sh
-npm ci
-node scripts/cast-masters.mjs
-python -m pip install numpy
-python blender/verify_masters.py
-node --test scripts/*.test.mjs
-npm run build
-npm run dev:frontend
-```
-
-打开开发服务器下的 `/scripts/emotion-preview.html`。点击下方按钮切换或重播情绪。左上角可选择实时档和两档女教师高模。高模从忽略目录 `artifacts/masters/` 读取，不随生产构建发布。已生成的文件也可直接复制到该目录，注意保留 mobile 子目录。
-
-- 58 项测试通过，类型检查及生产构建通过。Vite 仍报告超过 500 kB 的分块。
-- 八份高模均通过面数、索引、有限数值、骨骼与权重验证。Edge 单人预览成功加载女教师 350 万面与 1,220 万面，未触发 2D 降级。
-- 桌面和手机模拟的四人场景通过检查。动作视频使用实时网格逐帧采集，24 fps，共 336 帧，14 秒，无音频。录制帧率不能代表实时性能。
-- 后续优先检查真机显存、连续语音打断与多人切换、不同体型手腕和桌上道具的接触。仍需更高分辨率原始面部扫描来改善近景身份细节。未在真机运行千万面网格。
+新房间南墙位于 Blender y=−4.10 米。原开场相机使用更长的纵深，直接替换会穿墙。若要作为多人会谈的默认环境，先改 `camera.ts` 和 `RoundtableScene.vue` 的飞入与相机边界，再另做低模、光照 UV、日夜烘焙与反射图。保留独立动态人物和转桌，复测移动场景体积、入座路径与切换镜头。
