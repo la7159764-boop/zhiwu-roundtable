@@ -1,0 +1,89 @@
+{
+  "blender": "5.3.1",
+  "objects": 2321,
+  "triangles": 1568128,
+  "cameras": [
+    "guide",
+    "room",
+    "library",
+    "detail",
+    "paper",
+    "tea",
+    "table",
+    "corner",
+    "entry",
+    "panorama"
+  ],
+  "packed_images": 11,
+  "books": 126,
+  "book_leaves": 22368,
+  "leaves_per_book": [
+    112,
+    232
+  ],
+  "writing_pads": 228,
+  "field_guide": 96,
+  "total_leaves": 22692,
+  "collections": {
+    "01 · Envelope | 6600 × 6800": {
+      "objects": 421,
+      "triangles": 167288
+    },
+    "02 · Campus | depth layers": {
+      "objects": 5,
+      "triangles": 7710
+    },
+    "03 · Library | individual leaves": {
+      "objects": 512,
+      "triangles": 324134
+    },
+    "04 · Roundtable | brass & oak": {
+      "objects": 173,
+      "triangles": 79100
+    },
+    "05.1 · Bent ash chair": {
+      "objects": 22,
+      "triangles": 30912
+    },
+    "05.2 · Bent ash chair": {
+      "objects": 22,
+      "triangles": 30912
+    },
+    "05.3 · Bent ash chair": {
+      "objects": 22,
+      "triangles": 30912
+    },
+    "05.4 · Bent ash chair": {
+      "objects": 22,
+      "triangles": 30912
+    },
+    "06 · Writing | personal effects": {
+      "objects": 152,
+      "triangles": 77052
+    },
+    "06.1 · Campus field guide | 96 leaves": {
+      "objects": 92,
+      "triangles": 93952
+    },
+    "07 · Tea service": {
+      "objects": 283,
+      "triangles": 166700
+    },
+    "08 · Lounge | welted cushions": {
+      "objects": 297,
+      "triangles": 381868
+    },
+    "09 · Archive | campus workshop": {
+      "objects": 282,
+      "triangles": 146676
+    },
+    "10 · Practical lighting": {
+      "objects": 6,
+      "triangles": 0
+    },
+    "11 · Photography": {
+      "objects": 10,
+      "triangles": 0
+    }
+  }
+}
