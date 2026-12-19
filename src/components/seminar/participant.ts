@@ -1,4 +1,4 @@
-import { Euler, Group, MathUtils, MeshStandardMaterial, Object3D, Quaternion, SkinnedMesh, Sphere, Vector3 } from 'three'
+import { type Texture, Euler, Group, MathUtils, MeshStandardMaterial, Object3D, Quaternion, SkinnedMesh, Sphere, Vector3 } from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { bindFace } from './face'
 import { joint, seatPath, solveKnee, strideFoot, turnOffset } from './seating'
@@ -18,7 +18,7 @@ const axisX = new Vector3(1,0,0)
 const axisZ = new Vector3(0,0,1)
 const { lerp, smoothstep, smootherstep } = MathUtils
 
-export function createParticipant(template: Group, model: string, cloth: number[]) {
+export function createParticipant(template: Group, model: string, cloth: number[], textile?: Texture) {
   const object = clone(template) as Group
   object.updateMatrixWorld(true)
   const mesh = object.getObjectByProperty('isSkinnedMesh', true)
@@ -27,7 +27,7 @@ export function createParticipant(template: Group, model: string, cloth: number[
   }
   const material = mesh.material.clone()
   mesh.material = material
-  const expression = bindFace(material,model,cloth)
+  const expression = bindFace(material,model,cloth,textile)
   material.envMapIntensity = .74
   mesh.castShadow = mesh.receiveShadow = true
   mesh.frustumCulled = false

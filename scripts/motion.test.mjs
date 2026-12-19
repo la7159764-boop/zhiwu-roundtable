@@ -43,3 +43,39 @@ test('写字时只有一支笔，打断或减少动态效果时收回', () => {
   perform(rig,'speaking','warm','2',0,1100,1/60,false)
   assert.ok(!rig.heldPen.visible && rig.pen.visible)
 })
+import { replyMood } from '../src/services/replyMood.ts'
+import { replyClips } from '../src/components/seminar/motion.ts'
+
+test('情绪映射优先保留担忧，不因有证据就自动庆祝', () => {
+  assert.equal(replyMood({level:'negative'}, false, true), 'concerned')
+  assert.equal(replyMood({level:'positive'}), 'inspired')
+  assert.equal(replyMood({label:'温和鼓励'}), 'warm')
+  assert.equal(replyMood({dominantDim:'好奇'}), 'curious')
+  assert.equal(replyMood(null,false,true), 'focused')
+  assert.equal(replyMood(null,true), 'curious')
+  assert.equal(replyMood(), 'neutral')
+})
+
+test('六种回答有独立动作，长回答继续有节拍，减少动态时静止', () => {
+  const poses = new Set()
+  for (const [emotion, keys] of Object.entries(replyClips)) {
+    const rig = performer()
+    const frame = (t, reduced=false) => perform(rig,'speaking',emotion,'1',0,t,1/60,reduced)
+    assert.ok(Object.values(samplePose(keys, keys.at(-1)[0])).every(v => v===0))
+    for (let i=0;i<=48;i++) frame(i*1000/60)
+    poses.add([rig.head.rotation.z,rig.leftForearm.rotation.x,rig.rightForearm.rotation.x].join('/'))
+    frame(6400,true)
+    assert.ok(rig.rightForearm.rotation.x===0)
+    for(let i=0;i<=44;i++) frame(6400+i*1000/60)
+    assert.ok(Math.abs(rig.rightForearm.rotation.x)>.01)
+  }
+  assert.equal(poses.size,6)
+})
+
+test('同轮改变情绪会接续新动作，相同情绪不重置计时', () => {
+  const rig=performer()
+  for(const [emotion,time] of [['warm',0],['concerned',400],['concerned',700]]){
+    perform(rig,'speaking',emotion,'1',.1,time,1/60,false)
+  }
+  assert.equal(rig.since,400)
+})

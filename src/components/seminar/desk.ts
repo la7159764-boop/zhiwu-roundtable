@@ -93,13 +93,13 @@ export function addTableTrim(table: Group) {
 
 export function waterDetails(cup: Mesh) {
   const glass=new MeshStandardMaterial({color:'#deeff3',transparent:true,opacity:.62,roughness:.21,metalness:.22})
-  const rim = new Mesh(new TorusGeometry(.036,.0016,6,28).rotateX(Math.PI/2),glass)
+  const rim = new Mesh(new TorusGeometry(.036,.00125,6,48).rotateX(Math.PI/2),glass)
   rim.position.y=.046
-  const water=new Mesh(new CylinderGeometry(.033,.029,.056,28),
+  const water=new Mesh(new CylinderGeometry(.033,.029,.056,48),
     new MeshStandardMaterial({color:'#84b0ba',transparent:true,opacity:.48,roughness:.17,depthWrite:false}))
   water.position.y=-.013
   const coaster = new Mesh(new CylinderGeometry(.049,.05,.004,24),
     new MeshStandardMaterial({color:'#866344',roughness:.89}))
-  coaster.position.y=-.044
+  coaster.position.y=-.048
   cup.add(rim,water,coaster)
 }

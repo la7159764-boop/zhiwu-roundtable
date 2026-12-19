@@ -80,6 +80,7 @@ import {
   type CharacterEmotion,
   type StageSpeechBubble,
 } from '../../services/stageState'
+import { replyMood } from '../../services/replyMood'
 import { isDarkTheme } from '../../services/theme'
 import {
   previewRoleVoice,
@@ -842,15 +843,15 @@ function syncHeaderAndStage() {
     const speaker = roles.value.get(latestTurn.value.roleId)
     if (speaker) {
       roleActions[speaker.id] = latestTurn.value.decision.action === 'ask' ? 'raising_hand' : 'speaking'
-      roleEmotions[speaker.id] = latestTurn.value.emotion?.level === 'negative' ? 'warm' : latestTurn.value.decision.evidenceIds.length
-        ? 'inspired'
-        : (speaker.type === 'student' ? 'curious' : 'warm')
+      const { emotion, decision } = latestTurn.value
+      roleEmotions[speaker.id] = replyMood(emotion, decision.action === 'ask', decision.evidenceIds.length > 0)
     }
     activeRoles.forEach((r) => {
+      if (r.id === latestTurn.value?.roleId) return
       if (r.id === thinkingRoleId.value) {
         roleActions[r.id] = 'thinking'
         roleEmotions[r.id] = 'curious'
-      } else if (r.id !== latestTurn.value?.roleId) {
+      } else {
         const takingNotes = r.type === 'student' && latestTurn.value?.decision.evidenceIds.length
         roleActions[r.id] = takingNotes ? 'writing' : r.id === previousTurn.value?.roleId ? 'nodding' : 'listening'
       }

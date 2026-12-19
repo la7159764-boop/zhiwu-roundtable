@@ -95,7 +95,7 @@ export function poseFace(value: Vector4, frame: SpeechFrame, emotion: CharacterE
   const lid = MathUtils.smoothstep(blink,0,78) * (1-MathUtils.smoothstep(blink,78,193))
   const [open,spread,round] = frame ? visemes[frame.shape] : [0,0,0]
   const strength = frame?.amount ?? 0
-  const smile = emotion === 'warm' || emotion === 'inspired' ? .13 : 0
+  const smile = emotion === 'warm' ? .15 : emotion === 'inspired' ? .21 : emotion === 'concerned' ? -.065 : 0
   value.set(
     MathUtils.damp(value.x, open*strength, 31, dt),
     MathUtils.damp(value.y, spread*strength+smile, 24, dt),

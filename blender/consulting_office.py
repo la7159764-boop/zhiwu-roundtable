@@ -1,8 +1,8 @@
 """Build the consulting room and its Cycles light field. Run from the repository root."""
 from pathlib import Path
 from math import radians, sin, cos, pi
-from mathutils import Vector
 import random, sys, bpy
+from mathutils import Vector
 
 root = Path(__file__).resolve().parents[1]
 out = root / "public/office"
@@ -19,6 +19,7 @@ scene.cycles.use_denoising=True
 scene.cycles.use_adaptive_sampling=True
 scene.cycles.adaptive_threshold=.035
 prefs=bpy.context.preferences.addons['cycles'].preferences
+scene.cycles.device = "CPU"
 for backend in ['OPTIX','CUDA']:
     try:
         prefs.compute_device_type=backend
@@ -27,7 +28,8 @@ for backend in ['OPTIX','CUDA']:
             for dev in prefs.devices: dev.use=dev.type==backend
             scene.cycles.device='GPU'
             break
-    except TypeError: pass
+    except (TypeError, ValueError, RuntimeError):
+        continue
 scene.render.resolution_percentage=100
 scene.view_settings.view_transform='AgX'
 scene.view_settings.look='AgX - Medium High Contrast'
