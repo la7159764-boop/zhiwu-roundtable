@@ -1,37 +1,49 @@
 # 未完成断点工作（WIP Checkpoint）
 
-> 咨询室材质和首帧修复已通过本轮检查，仍待实体设备验收。不要直接覆盖主线。
+> 人物高模、皮肤和回答动作已完成本轮实现与本地验证，尚未完成真机及现场访谈验收。保留原分支，不直接合并主线。
 
-## 基本信息
+- **断点分支** [codex/frontend-best-wip-20261219-03](https://github.com/la7159764-boop/zhiwu-roundtable/tree/codex/frontend-best-wip-20261219-03)
+- **基线** [4b41a43 · 上一轮断点及咨询室验证](https://github.com/la7159764-boop/zhiwu-roundtable/blob/4b41a43c085e995c0737d05b61a8a1b64ce76052/WIP_CHECKPOINT.md)
+- **保存日期** 2026-12-19。预览见 [六种情绪动作视频](deliverables/emotions/replies.mp4)。
 
-- **断点分支** [codex/frontend-best-wip-20261219-02](https://github.com/la7159764-boop/zhiwu-roundtable/tree/codex/frontend-best-wip-20261219-02)
-- **基线** [codex/frontend-best-wip-20261219 · 883811d](https://github.com/la7159764-boop/zhiwu-roundtable/tree/883811d2d6901cf2e21196a0abfd93725b348fb9)，[上一份断点说明](https://github.com/la7159764-boop/zhiwu-roundtable/blob/883811d2d6901cf2e21196a0abfd93725b348fb9/WIP_CHECKPOINT.md)
-- **保存日期** 北京时间 2026-12-19。本次保存对应上一轮断点待办的完成节点。未改动原断点、`codex/frontend-best` 或主线。
-- **资产范围** 使用本分支的四套带骨骼师生、曲木椅和咨询室，保留桌面及移动端模型分档。未混入另一仓库早期的白人偶和旧教室模型。
+## 人物网格与材质
 
-## 本轮完成
+四套人物各有两档来源，桌面档每人 122,000 → 12,200,000 个三角面，移动来源每人 35,000 → 3,500,000 个三角面。八个 GLB 合计 62,800,000 个三角面，2,408,349,120 字节。高模保存在生成机器的桌面目录 `zhiwu-roundtable-人物100x`。仓库只提交生成和校验代码。开发预览可按需加载一人，正常多人场景保留原始面数以控制显存，使用更新的实时皮肤与动作。
 
-1. 修复座椅材质收窄。人物织物按场景持有和释放，首屏等待桌面、地毯、衣料和人物就绪，绘制完成才撤下加载层。隐藏标签时同步隐藏引导线。
-2. 改用真实高度图。Three.js r187 的凹凸采样读 R，粗糙度读 G。原包把法线分量当成高度。现在橡木使用 16 位位移 PNG，圈绒使用位移 JPG。重做六张表面图，调整人物亮部、杯口和杯垫。
-3. 主题切换时整套提交光照和反射。过期结果和失败批次会释放，保留最近一次完整环境。手机缺少非必要贴图时可继续 3D 显示。房间加载失败或 WebGL 上下文丢失时释放渲染资源并切换到平面画像。
-4. 补齐 [八套 Poly Haven 材质及授权](public/licenses/seminar-models.txt)、[重建与复测步骤](blender/office.md)。下载脚本校验 13 张源图，两个 WebP 打包脚本统一使用 Pillow。Blender 优先尝试 OptiX、CUDA，未找到适用设备时回退到 CPU。
-5. 更新 [日间](deliverables/office/day.jpg)、[夜间](deliverables/office/night.jpg)、[左侧](deliverables/office/left.jpg)、[右侧](deliverables/office/right.jpg)、[手机日间](deliverables/office/mobile.jpg)、[手机夜间](deliverables/office/mobile-night.jpg) 和 [环视视频](deliverables/office/orbit.mp4)。独立预览使用正式圆桌组件与固定四人，未显示应用导航和角色标签。
+[生成器](scripts/cast-masters.mjs) 按每条边十等分重建三角形，沿共享边复用顶点，使用顶点切平面投影改善曲面，位移上限 0.6 毫米。保留 UV、原有贴图、52 个关节和绑定矩阵，每个顶点保留最强的四路权重并归一化。没有替换人物身份贴图。使用 Blender 导入 GLB 时可查看模型和骨骼；下述着色细节由前端运行。
 
-## 验证结果
+[皮肤着色](src/components/seminar/face.ts) 在蒙皮前记录模型坐标，引入约 9 mm 的肤色起伏与 1.35 mm 的毛孔信号。局部粗糙度对纹理偏差的中性点斜率从 0.08 提升到 0.80，最大偏移 ±0.105。眼唇遮罩、法线扰动限幅和远距离衰减用于控制闪烁。十倍指局部响应，未将灯光、亮度或全场材质乘十。
 
-| 检查 | 本轮结果 |
+## 回答动作
+
+| 回答状态 | 发言动作 |
 | --- | --- |
-| Node 24.24.0，`node --test scripts/*.test.mjs` | 53 项通过，0 失败。包含通道、贴图尺寸、预算、切换竞争、部分失败、重试和释放检查 |
-| `npm run build` | vue-tsc 和 Vite 均通过。仍有两个压缩后大于 500 kB 的脚本分块提示 |
-| Blender 5.3.1 Python 模块，CPU | 在隔离目录重建日夜 3072² 光照和 Draco 房间。23,112 个三角面、36,125 个顶点。重建的 shell.glb 与基线逐字节相同。确认仓库源场景内嵌 8 张图，并从该场景重新渲染 2 张中心和 32 张桌沿全景 |
-| Edge，`node scripts/office-browser.cjs --frames` | 桌面、触屏模拟、视频均通过。首套 10 个环境和表面资源，环视无新增请求，首次切夜间新增 3 个。模拟丢失上下文后显示平面画像，无残余 WebGL 画布 |
-| 生产版 `/#/setup` | 桌面日间、手机夜间均显示 3D。拦截四张表面贴图并返回 404 时仍显示 3D。拦截 shell.glb 并返回 404 时切换到 2D |
-| 移动端单套体积 | 日间 901,214 B，夜间 854,460 B。含四张表面图，不含人物、解码器、应用脚本和显存。均小于 1 MiB |
-| FFmpeg | H.264，960 × 720，24 fps，192 帧完整解码，时长 8 秒。视频按输入位置逐帧采集，编码帧率不能用作性能指标 |
+| 平静阐述 | 右手分拍解释，停顿后回落 |
+| 好奇追问 | 向前倾身，侧头抬腕 |
+| 兴奋分享 | 先抬头，双手展开后点头 |
+| 温和鼓励 | 缓慢点头，单手轻展 |
+| 专注分析 | 视线下移，短促两拍强调 |
+| 谨慎回应 | 微低头，双手收近后缓慢抬手 |
 
-## 继续工作
+[情绪映射](src/services/replyMood.ts) 使用回答的 level、label、dominantDim 与可选 polarity，缺省时参考提问及证据。负面回答不再套用微笑。朗读沿用对应回答的情绪和独立播放编号。入座前不消耗发言动作，长回答采用减弱的后续节拍。启用减少动态时保持静止。
 
-- 先运行 `npm ci`、`node --test scripts/*.test.mjs`、`npm run build`。浏览器检查和重新烘焙详见 [office.md](blender/office.md)。源图、渲染中间文件、采集帧、依赖及 dist 均不入库。
-- **优先真机验收**。在 iOS Safari 和 Android WebView 上测试冷启动、反复切换日夜、横竖屏、后台恢复与六人环视，记录帧时间、内存、功耗及是否掉出 3D。当前桌面浏览器模拟无法覆盖这些指标。
-- **显存压力**。一次 CPU 烘焙与无头浏览器并行测试出现 GL_OUT_OF_MEMORY。已将桌面水杯透射缓冲区宽高各减半，加入上下文丢失降级。最后一轮分开复测通过。尚未证明高负载下不会再次出现显存不足。降级后本次挂载保留平面画像，重新加载页面可重试 3D。
-- **体积与性能**。Vite 提示入口和圆桌脚本分块约 748 kB、744 kB。后续可先在低端机测解析和首帧耗时，再决定拆分策略。此轮未变动后端和业务流程，未进行真实在线访谈联调。
+## 重建与验证
+
+在仓库根目录运行。生成八份模型约需 2.5 GB 可用空间。校验脚本需要 NumPy。仅查看实时版可跳过高模生成和校验。
+
+```sh
+npm ci
+node scripts/cast-masters.mjs
+python -m pip install numpy
+python blender/verify_masters.py
+node --test scripts/*.test.mjs
+npm run build
+npm run dev:frontend
+```
+
+打开开发服务器下的 `/scripts/emotion-preview.html`。点击下方按钮切换或重播情绪。左上角可选择实时档和两档女教师高模。高模从忽略目录 `artifacts/masters/` 读取，不随生产构建发布。已生成的文件也可直接复制到该目录，注意保留 mobile 子目录。
+
+- 58 项测试通过，类型检查及生产构建通过。Vite 仍报告超过 500 kB 的分块。
+- 八份高模均通过面数、索引、有限数值、骨骼与权重验证。Edge 单人预览成功加载女教师 350 万面与 1,220 万面，未触发 2D 降级。
+- 桌面和手机模拟的四人场景通过检查。动作视频使用实时网格逐帧采集，24 fps，共 336 帧，14 秒，无音频。录制帧率不能代表实时性能。
+- 后续优先检查真机显存、连续语音打断与多人切换、不同体型手腕和桌上道具的接触。仍需更高分辨率原始面部扫描来改善近景身份细节。未在真机运行千万面网格。

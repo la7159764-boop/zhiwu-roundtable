@@ -23,7 +23,7 @@ export const ttsState = reactive({
   autoSpeak: false,
   rateMultiplier: 1,
   voicesReady: false,
-  utterance: null as null | { key: string, role: string, text: string, rate: number, started: number, spoken: true },
+  utterance: null as null | { key: string, role: string, text: string, rate: number, started: number, spoken: true, emotion?: TurnEmotion | null },
   boundary: null as null | { index: number, time: number },
 })
 
@@ -140,7 +140,7 @@ export function speakRoleText(
     }
     utterance.onstart = () => {
       if (ticket !== playGeneration) return
-      ttsState.utterance = { key: String(ticket), role: roleId, text: clean, rate: style.rate, started: performance.now(), spoken: true }
+      ttsState.utterance = { key: String(ticket), role: roleId, text: clean, rate: style.rate, started: performance.now(), spoken: true, emotion }
       ttsState.speakingKey = key
       ttsState.speakingRoleId = roleId
     }

@@ -15,6 +15,7 @@ import {
   type StageCameraMode,
   type StageSpeechBubble,
 } from '../services/stageState'
+import { replyMood } from '../services/replyMood'
 import { isDarkTheme } from '../services/theme'
 import { toggleSpeak, ttsState } from '../services/tts'
 import AppIcon from './AppIcon.vue'
@@ -32,6 +33,7 @@ import '../styles/interview-stage.css'
 
 const props = withDefaults(defineProps<{
   roles: RoleSnapshot[]
+  previewMaster?: 'mobile' | 'desktop'
   sceneKey?: string
   turnId?: string
   cameraMode?: StageCameraMode
@@ -289,7 +291,7 @@ const castReady = ref(false)
 let architecture: ReturnType<typeof createSeminarRoom>
 let disposed = false
 const lightweight = window.matchMedia('(max-width: 959px), (pointer: coarse)').matches
-const campusSkins = createCampusSkins(lightweight)
+const campusSkins = createCampusSkins(lightweight, import.meta.env.DEV ? props.previewMaster : undefined)
 const speech = createArticulation()
 let lastSpokenTurn: string | undefined
 // Mobile captions live outside the canvas. Take the text from the shared
@@ -561,7 +563,7 @@ function createPersonAtSeat(role: RoleSnapshot, index: number, total: number): C
   // --- Photorealistic Tabletop Props with Persona Color Details & Animated Writing Pen ---
   let pen: THREE.Mesh | undefined
   let heldPen: THREE.Mesh | undefined
-  if (role.type === 'teacher' && index % 2 === 0) {
+  if (role.type === 'teacher' && index % 2 === 0 && props.sceneKey !== 'replay:mood') {
     const laptopBase = new THREE.Mesh(
       new RoundedBoxGeometry(0.32, 0.01, 0.22, 2, 0.003),
       new THREE.MeshStandardMaterial({ color: '#c8cdd4', metalness: 0.91, roughness: 0.38 }),
@@ -1246,7 +1248,7 @@ function updateLabels() {
 }
 
 function resolveAction(roleId: string, rig: CharacterRig, now: number): CharacterAction {
-  if (ttsState.speakingRoleId === roleId) return 'speaking'
+  if (ttsState.speakingRoleId) return ttsState.speakingRoleId === roleId ? 'speaking' : 'listening'
   const explicit = props.roleActions[roleId]
   if (explicit) return explicit
   if (props.thinkingRoleId === roleId) return 'thinking'
@@ -1351,7 +1353,9 @@ function animate(time: number) {
 
   for (const [roleId, rig] of people) {
     const action = resolveAction(roleId, rig, time)
-    const emotion = props.roleEmotions[roleId] ?? 'neutral'
+    const voice = ttsState.utterance
+    const emotion = voice ? (voice.role === roleId ? replyMood(voice.emotion) : 'neutral')
+      : props.roleEmotions[roleId] ?? 'neutral'
     const p = tSec + rig.phase
     const isActiveOrTts = effectiveSpeakerId === roleId
 
@@ -1402,8 +1406,10 @@ function animate(time: number) {
 
     poseFace(rig.expression, speech.sample(roleId,time), emotion, rig.phase, time, delta,
       reducedMotion.matches || rig.progress < .86)
-    const motionTurn = props.turnId ?? props.speechBubble?.turnId ?? props.sceneKey
-    perform(rig, action, emotion, motionTurn, targetYaw, time, delta, reducedMotion.matches)
+    const motionTurn = voice ? 'tts:' + voice.key : props.turnId ?? props.speechBubble?.turnId ?? props.sceneKey
+    // Do not spend the opening beat while the arm rig is still walking in.
+    const seated = rig.progress >= .98
+    perform(rig, seated ? action : 'idle', emotion, motionTurn, targetYaw, time, delta, reducedMotion.matches)
     placeAtSeat(rig, reducedMotion.matches ? 1 : THREE.MathUtils.clamp((time-rig.enteredAt)/seatingDuration, 0, 1))
   }
 

@@ -20,7 +20,7 @@ function release(root: Group) {
   })
 }
 
-export function createCampusSkins(lightweight = false) {
+export function createCampusSkins(lightweight = false, previewMaster?: 'desktop' | 'mobile') {
   const draco = new DRACOLoader().setDecoderPath(import.meta.env.BASE_URL+'draco/').setWorkerLimit(2)
   const loader = new GLTFLoader().setDRACOLoader(draco)
   const controller = new AbortController()
@@ -58,10 +58,19 @@ export function createCampusSkins(lightweight = false) {
       load('chair','office/chair'),
       load('room','office/shell'),
       cloth.ready,
-      ...cast.map(key => load(key, 'models/'+(lightweight ? 'mobile/'+key : key)).catch(error => {
-        if (signal.aborted) throw error
-        return load(key, 'models/'+(lightweight ? key : 'mobile/'+key))
-      })),
+      ...cast.map(async key => {
+        // Only the single-actor development preview opts into a full master.
+        if (import.meta.env.DEV && previewMaster && key === 'teacher-f') {
+          const path = previewMaster === 'mobile' ? 'mobile/' : ''
+          return load(key, 'artifacts/masters/' + path + key + '-100x')
+        }
+        try {
+          return await load(key, 'models/'+(lightweight ? 'mobile/'+key : key))
+        } catch (error) {
+          if (signal.aborted) throw error
+          return load(key, 'models/'+(lightweight ? key : 'mobile/'+key))
+        }
+      }),
     ])
     const prototype = studio.getObjectByName('Bentwood')
     if (!(prototype instanceof Mesh) || !(prototype.material instanceof MeshStandardMaterial)) {

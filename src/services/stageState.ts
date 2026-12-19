@@ -20,7 +20,7 @@ export type CharacterAction =
   | 'greeting'
   | 'celebrating'
 
-export type CharacterEmotion = 'neutral' | 'curious' | 'inspired' | 'warm' | 'focused'
+export type CharacterEmotion = 'neutral' | 'curious' | 'inspired' | 'warm' | 'focused' | 'concerned'
 
 export interface StageSpeechBubble {
   headline?: string

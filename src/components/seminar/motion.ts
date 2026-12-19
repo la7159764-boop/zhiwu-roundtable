@@ -39,6 +39,30 @@ export const clips: Record<CharacterAction, Key[][]> = {
   celebrating: [[[0,{}],[.36,{lean:-.05,pitch:-.05}],[.82,{lean:.076,pitch:.14}],[1.5,{}]]],
 }
 
+// Poses drive the actual shoulder, elbow, palm and head controls. Each
+// phrase releases before the next beat, leaving room for a change of tone.
+export const replyClips: Record<CharacterEmotion, Key[]> = {
+  neutral: explain,
+  curious: [[0,{}],[.36,{tilt:.10,lean:.06,pitch:-.045}],
+    [.82,{tilt:.14,lean:.10,right:.62,wrist:.83,spread:.08}],
+    [1.31,{lean:.08,tilt:.075,right:.35,wrist:.57,pitch:.03}],[1.96,{}]],
+  inspired: [[0,{}],[.27,{lean:-.04,pitch:-.075,left:.24,right:.34}],
+    [.68,{lean:.04,left:.52,right:.72,spread:.26,wrist:.74}],
+    [1.02,{lean:.095,pitch:.105,left:.26,right:.42,spread:.14,wrist:.52}],
+    [1.43,{pitch:-.036,right:.29,wrist:.26}],[1.87,{}]],
+  warm: [[0,{}],[.53,{lean:.075,tilt:-.064,pitch:.078}],
+    [.99,{lean:.085,tilt:-.06,right:.38,spread:.125,wrist:.85}],
+    [1.52,{lean:.065,pitch:.09,right:.25,wrist:.53}],[2.19,{}]],
+  focused: [[0,{}],[.31,{lean:.085,pitch:.11,right:.29,reach:.095}],
+    [.62,{lean:.09,pitch:.055,right:.16,reach:.08}],
+    [.9,{lean:.08,right:.42,reach:.11,wrist:.14}],
+    [1.17,{lean:.07,pitch:.095,right:.18}],[1.64,{}]],
+  concerned: [[0,{}],[.56,{lean:.052,pitch:.14,tilt:-.05}],
+    [1.06,{lean:.09,pitch:.097,tilt:-.088,left:.155,right:.105}],
+    [1.64,{lean:.075,tilt:-.055,left:.14,right:.23,wrist:.34}],
+    [2.32,{}]],
+}
+
 export function samplePose(keys: Key[], time: number) {
   const pose = { ...neutral }
   for (let i=1; i<keys.length; i++) {
@@ -65,7 +89,8 @@ export interface Performer extends GestureControls {
 
 export function perform(rig: Performer, action: CharacterAction, emotion: CharacterEmotion,
   turn: string, yaw: number, now: number, dt: number, reduced: boolean) {
-  const cue = turn + '/' + action
+  const talking = action === 'speaking' || action === 'raising_hand'
+  const cue = turn + '/' + action + (talking ? '/' + emotion : '')
   if (cue !== rig.cue) {
     const responding = ['thinking','nodding','listening','writing','celebrating'].includes(action)
     rig.cue = cue
@@ -74,10 +99,24 @@ export function perform(rig: Performer, action: CharacterAction, emotion: Charac
   const age = Math.max(0,now-rig.since) / 1000
   const p = reduced ? 0 : now / 1000 + rig.phase
   const variant = Math.floor(rig.phase + (turn.charCodeAt(turn.length-1) || 0))
-  const cycle = action === 'idle' ? 5 : action === 'speaking' && age < 5.2 ? 2.6 : Infinity
-  const keys = clips[action]
+  const cycle = action === 'idle' ? 5 : talking ? 3.2 + (rig.phase % 1) * .6 : Infinity
+  const phrase = Math.floor(age / cycle)
   const phase = age % cycle
-  const pose = reduced ? neutral : samplePose(keys[(variant + Math.floor(age/cycle)) % keys.length],phase)
+  const keys = clips[action]
+  const pose = reduced ? neutral : samplePose(talking ? replyClips[emotion] : keys[variant % keys.length], phase)
+  if (talking && !reduced) {
+    // A real question keeps its raised hand, without erasing the head cue.
+    if (action === 'raising_hand' && phrase === 0) {
+      const ask = samplePose(clips.raising_hand[0], phase)
+      pose.right = Math.max(pose.right, ask.right * (emotion === 'concerned' ? .56 : 1))
+      pose.wrist = Math.max(pose.wrist, ask.wrist * .82)
+    }
+    if (phrase > 0) {
+      const energy = phrase % 2 ? .42 : .68
+      for (const key of Object.keys(pose) as (keyof Pose)[]) pose[key] *= energy
+      if (phrase % 2) pose.pitch += samplePose(nod, phase).pitch * .5
+    }
+  }
   const writing = action === 'writing' && phase > .38 && phase < 1.66 && !reduced
   if (rig.pen) rig.pen.visible = !writing
   if (rig.heldPen) rig.heldPen.visible = writing
@@ -85,7 +124,7 @@ export function perform(rig: Performer, action: CharacterAction, emotion: Charac
   const gaze = now < rig.since && !reduced ? rig.lookYaw : yaw * (1 - pose.pitch * 2.6)
   rig.lookYaw = smooth(rig.lookYaw, gaze)
   const lean = pose.lean + Math.sin(p*1.7)*.008
-  const pitch = pose.pitch + Math.sin(p*.91)*.015 - (emotion === 'curious' ? .025 : 0)
+  const pitch = pose.pitch + Math.sin(p*.91)*.015 - (!reduced && emotion === 'curious' ? .025 : 0)
   rig.torso.rotation.x = smooth(rig.torso.rotation.x,lean)
   rig.torso.rotation.y = rig.lookYaw*.19
   rig.neck.rotation.y = rig.lookYaw*.32
