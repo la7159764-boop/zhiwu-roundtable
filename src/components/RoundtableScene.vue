@@ -956,7 +956,9 @@ function cameraPresetForMode(mode: StageCameraMode): CameraPreset {
 
   if (mode === 'student-third-person') {
     if (import.meta.env.DEV && props.portraitPreview) {
-      return { azimuth: -.065, radius: 3.25, y: 1.29, targetX: 0, targetY: 1.12, targetZ: -.95, fov: Math.max(9, 7/aspect) }
+      const rebuilt = !props.previewMaster
+      return { azimuth: -.065, radius: 3.25, y: 1.29, targetX: 0, targetY: rebuilt ? 1.158 : 1.12,
+        targetZ: -.95, fov: Math.max(rebuilt ? 9.8 : 9, 7/aspect) }
     }
     if (import.meta.env.DEV && props.sceneKey === 'replay:mood') {
       return { azimuth: -.095, radius: 3.25, y: 1.36, targetX: 0, targetY: 1, targetZ: -.87, fov: Math.max(16, 17/aspect) }

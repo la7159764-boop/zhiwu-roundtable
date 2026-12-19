@@ -1,0 +1,50 @@
+[
+  {
+    "name": "student-f",
+    "armature": 243,
+    "mapped_connections": 428,
+    "skin_shape_keys": 16,
+    "cloth_mm": 1.8,
+    "simulated_frames": 5,
+    "cloth_max_displacement_mm": 7.03,
+    "eye_spacing_mm": 60.5,
+    "desktop_triangles": 122856,
+    "mobile_triangles": 44396
+  },
+  {
+    "name": "student-m",
+    "armature": 243,
+    "mapped_connections": 428,
+    "skin_shape_keys": 16,
+    "cloth_mm": 1.8,
+    "simulated_frames": 5,
+    "cloth_max_displacement_mm": 7.8,
+    "eye_spacing_mm": 63.2,
+    "desktop_triangles": 146118,
+    "mobile_triangles": 49154
+  },
+  {
+    "name": "teacher-f",
+    "armature": 243,
+    "mapped_connections": 428,
+    "skin_shape_keys": 16,
+    "cloth_mm": 1.8,
+    "simulated_frames": 5,
+    "cloth_max_displacement_mm": 8.96,
+    "eye_spacing_mm": 61.4,
+    "desktop_triangles": 163788,
+    "mobile_triangles": 54236
+  },
+  {
+    "name": "teacher-m",
+    "armature": 243,
+    "mapped_connections": 428,
+    "skin_shape_keys": 16,
+    "cloth_mm": 1.8,
+    "simulated_frames": 5,
+    "cloth_max_displacement_mm": 6.16,
+    "eye_spacing_mm": 65.3,
+    "desktop_triangles": 240914,
+    "mobile_triangles": 76782
+  }
+]

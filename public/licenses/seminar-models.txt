@@ -7,7 +7,14 @@ The database was created with funding from NSF EIA-0196217.
 使用说明 https://mocap.cs.cmu.edu/
 曲线经过滤波、局部坐标转换、重采样并按本项目骨架进行调整。不得单独转售动捕数据。
 
-四套师生 GLB 来自 wssss555 提交的项目 PR #5，桌面文件保留原始版本。
+当前四套师生模型位于 anatomy/ 和 anatomy/mobile/，使用 MakeHuman 公开的 CC0 人体基网、权重和系统素材。
+基网、变形目标与骨架数据 https://github.com/makehumancommunity/mpfb2/tree/232321450cb8f1090efb30dd70465c6749dc94d6/src/mpfb/data
+系统资产 https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html
+MRT 西装 https://static.makehumancommunity.org/assets/assetpacks/suits01.html
+Mika Suominen 面部形变 https://static.makehumancommunity.org/assets/assetpacks/faceunits01.html
+CC0 全文 https://creativecommons.org/publicdomain/zero/1.0/legalcode
+项目重新设定四款人体比例、服装裁剪和碰撞、轴骨及手足骨链、蒙皮权重、眼镜、面部与肌群形变、着色及动作。
+原版对照视频与历史预览中的四套师生 GLB 来自 wssss555 提交的项目 PR #5，桌面文件保留原始版本。
 https://github.com/7sevenLeaf/zhiwu-roundtable/pull/5
 源提交 fef3443c29e0776a483d4ab1c545a962a8bc059e
 移动文件经过保留 UV 接缝的减面和贴图缩放。网页适配 16 关节骨架并增强人物着色。人物素材不适用下方的展品授权。

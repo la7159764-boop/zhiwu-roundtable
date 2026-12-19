@@ -10,7 +10,7 @@ const landmarks: Record<string, [number, number, number, number]> = {
 }
 
 // Projected in metres from the compact seated meshes, before skinning.
-const seatedLandmarks: typeof landmarks = {
+export const seatedLandmarks: typeof landmarks = {
   'student-f': [.004,1.080,1.140,.054],
   'student-m': [.004,1.077,1.137,.012],
   'teacher-f': [.003,1.077,1.134,.009],
@@ -69,14 +69,19 @@ export function bindFace(material: MeshStandardMaterial, model: string, cloth: n
         float soft = front * (1. - smoothstep(.021,.057,abs(d.x)));
         float lips = soft * (1. - smoothstep(.009,.028,abs(contour)));
         float jaw = soft * smoothstep(-.096,-.042,d.y) * (1. - smoothstep(-.007,.005,contour));
-        transformed.y -= articulation.x * (.010*jaw + .002*lips);
+        // Move the lower lip with the jaw, while keeping the upper lip and nose stable.
+        float lower = 1.-smoothstep(-.006,.003,contour);
+        transformed.y -= articulation.x * (seatedRig ? .006*jaw + .0018*lips*lower : .010*jaw + .002*lips);
         transformed.x += articulation.y * lips * d.x * .24;
         transformed.y += max(0.,articulation.y) * lips * abs(d.x) * .062;
         transformed.z += .0048*articulation.z*lips - .003*articulation.x*jaw;
         float eyeY = position.y - faceReference.z;
         float lid = front*(1.-smoothstep(.008,.024,abs(abs(d.x)-(seatedRig ? .032 : .037))))
                     *(1.-smoothstep(.004,.016,abs(eyeY)));
-        transformed.y -= (eyeY+.001) * .77 * articulation.w * lid;
+        // The upper eyelid travels farther than the lower lid. Limit motion
+        // at the corners to avoid folding nearby cheek or spectacle vertices.
+        float closure = seatedRig ? mix(.26,.82,smoothstep(-.005,.004,eyeY)) : .77;
+        transformed.y -= (eyeY+.001) * closure * articulation.w * lid;
       }`)
     shader.fragmentShader = shared + skinShader + 'uniform sampler2D textile; uniform vec3 clothTint; uniform float darkSuit;\n'
       + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
@@ -101,14 +106,23 @@ export function bindFace(material: MeshStandardMaterial, model: string, cloth: n
         diffuseColor.rgb *= mix(vec3(1.),clothTint,fabric * mask);
         // Keep eyelids, irises, mouth, clothing and non-skin pixels intact.
         vec2 eyeOffset = vec2(abs(lip.x)-(seatedRig ? .032 : .0367),bindPoint.y-faceReference.z);
-        float eyeGuard = 1.-smoothstep(1.,1.45,length(eyeOffset/vec2(.025,.019)));
-        // Retain painted lash contrast in soft room lighting.
-        float orbit = eyeGuard*lip.z*(1.-smoothstep(.20,.62,luminance));
-        if (seatedRig) diffuseColor.rgb*=1.-.22*orbit;
-        float mouthGuard = 1.-smoothstep(1.,1.4,length(lip.xy/vec2(.032,.014)));
-        float dermis = skin*(1.-max(eyeGuard,mouthGuard));
-        diffuseColor.rgb *= mix(vec3(1.),vec3(.80,.70,.65),
-          dermis*headZone*smoothstep(.30,.70,luminance));
+        float eyeGuard = lip.z*(1.-smoothstep(.42,1.,length(eyeOffset/vec2(.023,.012))));
+        float mouthGuard = lip.z*(1.-smoothstep(.48,1.,length(lip.xy/vec2(.030,.012))));
+        // One tone response across the cheeks, eyelids and lip edges. Only
+        // attenuate micro-detail over the lash line, iris and mouth seam.
+        float feature = max(eyeGuard,mouthGuard);
+        float faceSkin = headZone*smoothstep(.065,.29,luminance)
+          *(1.-smoothstep(.057,.092,abs(lip.x)))*lip.z;
+        float complexion = max(skin,faceSkin);
+        float dermis = complexion*(1.-.84*feature);
+        diffuseColor.rgb *= mix(vec3(1.),vec3(.84,.77,.73),
+          complexion*headZone*smoothstep(.22,.71,luminance));
+        if (seatedRig) {
+          // Compress highlights on the imported eyelid rims without painting
+          // over the original iris, glasses, lip pigment or eyebrows.
+          float rimZone = lip.z*(1.-smoothstep(.5,1.3,length(eyeOffset/vec2(.023,.014))));
+          diffuseColor.rgb *= 1.-.15*rimZone*smoothstep(.38,.78,luminance);
+        }
         // Fade each octave before a pixel covers an entire feature. Derivatives
         // stay outside divergent branches, including the animated mouth below.
         float pixelSize = max(length(dFdx(bindPoint)),length(dFdy(bindPoint)));
@@ -143,14 +157,14 @@ export function bindFace(material: MeshStandardMaterial, model: string, cloth: n
           }
           // Lip seam and soft occlusion inside the open mouth.
           float edge = lip.x / .035;
-          vec2 mouth = vec2(lip.x / (.024-.008*articulation.z),
-                            (lip.y-.003*edge*edge) / max(.0001,.0043*articulation.x));
-          float opening = (1.-smoothstep(.58,1.,dot(mouth,mouth))) * smoothstep(.06,.36,articulation.x);
+          vec2 mouth = vec2(lip.x / (.021-.007*articulation.z),
+                            (lip.y-.003*edge*edge) / max(.0001,.0030*articulation.x));
+          float opening = (1.-smoothstep(.26,1.,dot(mouth,mouth))) * smoothstep(.06,.36,articulation.x);
           float cavity = smoothstep(-.6,.2,mouth.y);
           vec3 inner = mix(vec3(.15,.032,.028), vec3(.034,.005,.008), cavity);
           float teeth = smoothstep(.18,.48,mouth.y)*(1.-smoothstep(.64,.93,abs(mouth.x)));
           inner = mix(inner,vec3(.49,.365,.28),teeth*.59*(1.-articulation.z));
-          diffuseColor.rgb = mix(diffuseColor.rgb,inner,opening*lip.z);
+          diffuseColor.rgb = mix(diffuseColor.rgb,inner,opening*lip.z*.86);
         }`)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
         roughnessFactor=mix(roughnessFactor,.72+.15*tailoring+.10*thread,fabric);
@@ -159,12 +173,14 @@ export function bindFace(material: MeshStandardMaterial, model: string, cloth: n
         float centerZone = lip.z*(1.-smoothstep(.012,.033,abs(lip.x)))
           *smoothstep(.006,.04,lip.y);
         float skinRoughness = .52-.052*centerZone+clamp(${skinResponse}*variation,-.105,.105);
-        roughnessFactor=mix(roughnessFactor,skinRoughness,dermis);`)
+        roughnessFactor=mix(roughnessFactor,skinRoughness,complexion*(1.-.45*feature));`)
       .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
-        metalnessFactor *= 1.-max(dermis,fabric);`)
+        metalnessFactor *= 1.-max(complexion,fabric);`)
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
         // Project bind-space height changes onto the deformed surface, after
         // the model's own normal map and before Three evaluates direct/IBL light.
+        float soften = seatedRig ? complexion*feature*.46 : 0.;
+        normal = normalize(mix(normal,nonPerturbedNormal,soften));
         vec3 sx = -dFdx(vViewPosition), sy = -dFdy(vViewPosition);
         vec3 rx = cross(sy,normal), ry = cross(normal,sx);
         float area = dot(sx,rx);
@@ -179,7 +195,7 @@ export function bindFace(material: MeshStandardMaterial, model: string, cloth: n
         float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
         outgoingLight+=fabric*rim*rim*(.021+diffuseColor.rgb*.19)*(.69+.31*wool);
         // A small warm wrap on shadowed skin approximates scattering on mobile.
-        outgoingLight+=dermis*diffuseColor.rgb*vec3(.11,.042,.026)*(.18+rim);
+        outgoingLight+=complexion*diffuseColor.rgb*vec3(.11,.042,.026)*(.18+rim);
         #include <opaque_fragment>`)
   }
   return expression

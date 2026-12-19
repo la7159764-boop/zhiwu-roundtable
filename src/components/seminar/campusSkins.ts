@@ -4,6 +4,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { RoleSnapshot } from '../../domain/interview'
 import { campusAppearance } from '../../services/campusAppearance'
 import { surface } from './surface'
+import { refineFaceSurface } from './faceSurface'
+import { seatedLandmarks } from './face'
 import { createParticipant } from './participant'
 
 const cast = ['student-m','student-f','teacher-m','teacher-f']
@@ -43,6 +45,11 @@ export function createCampusSkins(lightweight = false, previewMaster?: 'desktop'
         release(scene)
         signal.throwIfAborted()
       }
+      if (path.startsWith('artifacts/') && seatedLandmarks[key]) scene.traverse(node=>{
+        if (node instanceof SkinnedMesh && node.skeleton.getBoneByName('hips')) {
+          refineFaceSurface(node.geometry,seatedLandmarks[key],key==='teacher-m')
+        }
+      })
       models.set(key, scene)
       return scene
     } finally {
@@ -66,10 +73,10 @@ export function createCampusSkins(lightweight = false, previewMaster?: 'desktop'
           return load(key, 'artifacts/masters/' + path + key + '-100x')
         }
         try {
-          return await load(key, 'models/'+(lightweight ? 'mobile/'+key : key))
+          return await load(key, 'anatomy/'+(lightweight ? 'mobile/'+key : key))
         } catch (error) {
           if (signal.aborted) throw error
-          return load(key, 'models/'+(lightweight ? key : 'mobile/'+key))
+          return load(key, 'anatomy/'+(lightweight ? key : 'mobile/'+key))
         }
       }),
     ])
