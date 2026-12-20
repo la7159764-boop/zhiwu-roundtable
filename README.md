@@ -4,7 +4,7 @@
 
 ## 胡楠 PR #5 头部与全身骨架
 
-[Blender 材质预览实录](deliverables/anatomy/material-preview.mp4) · [圆桌实景](deliverables/anatomy/day.jpg) · [可编辑源文件](blender/fullbody/) · [结构、来源与复测说明](deliverables/anatomy/README.md)
+[新版皮肤渲染](deliverables/skin/cast.jpg) · [正面和侧面](deliverables/skin/angles.jpg) · [原模比例验收](deliverables/skin/README.md) · [圆桌实景](deliverables/anatomy/day.jpg) · [可编辑源文件](blender/fullbody/) · [结构、来源与复测说明](deliverables/anatomy/README.md)
 
 网页默认从 `public/anatomy/` 加载四套新模型。四款角色沿用原身体、衣物、骨架及整桌旋转，头部来自胡楠的 [PR #5](https://github.com/7sevenLeaf/zhiwu-roundtable/pull/5)。[查看接缝与身体比对数据](deliverables/anatomy/head-check.json)。Blender 文件包含完整身体、独立布料与碰撞修改器。
 

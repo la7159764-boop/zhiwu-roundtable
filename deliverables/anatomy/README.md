@@ -2,34 +2,34 @@
 
 身体基线为 [6dfac1c](https://github.com/la7159764-boop/zhiwu-roundtable/commit/6dfac1c5d604735d8cb22fb17a129b288f24a6e4)。四个头部分别取自 [胡楠提交的 fef3443](https://github.com/7sevenLeaf/zhiwu-roundtable/commit/fef3443c29e0776a483d4ab1c545a962a8bc059e)。生成器读取仓库的 `public/models/*.glb` 并校验四个源文件的 Git 对象 ID。当前角色使用 `public/anatomy/` 与 `public/anatomy/mobile/`。
 
-[原始模型视频](../campus/original-pr5.mp4) · [换头后双视口截图](contact.jpg) · [基线比对](head-check.json)
+[新版皮肤与比例验收](../skin/README.md) · [正面和侧面](../skin/angles.jpg) · [原始模型视频](../campus/original-pr5.mp4) · [上一版双视口截图](contact.jpg) · [基线比对](head-check.json)
 
 ## 仅调整头部与颈部连接
 
 | 角色 | 裁切清理后的头部三角面 | 桌面修形后 | 增幅 | 移动修形后 |
 |---|---:|---:|---:|---:|
-| 女学生 | 73,291 | 76,016 | 3.72% | 74,720 |
-| 男学生 | 50,495 | 52,836 | 4.64% | 51,880 |
-| 女导师 | 42,160 | 44,432 | 5.39% | 43,514 |
-| 男导师 | 37,943 | 40,065 | 5.59% | 39,318 |
+| 女学生 | 73,291 | 76,021 | 3.72% | 74,724 |
+| 男学生 | 50,495 | 52,820 | 4.60% | 51,868 |
+| 女导师 | 42,160 | 44,448 | 5.43% | 43,520 |
+| 男导师 | 37,943 | 40,073 | 5.61% | 39,322 |
 
 - 按眼线、两眼中心和唇缝定位。裁切时排除旧衣领，将下垂发束的运动部分分配给上背。沿颈部边缘补过渡环，继承原身体的蒙皮和张口时喉部的位移。女导师后颈有一段由长发遮挡的补弧。头身是不同材质的独立网格，极近距离仍可能辨认接缝。
-- 参照[眼睑解剖](https://www.ncbi.nlm.nih.gov/sites/books/NBK482304/?report=reader)，按眼眶拟合局部曲率，让上睑下移幅度大于下睑上移幅度。眼睛、睫毛、发型与眼镜沿用投稿的表面与纹理。虹膜区域由原眼骨牵引，不重复叠加旧眼球。眨眼按表面形变实现，闭眼时存在纹理压缩的局限。
+- 参照[眼睑解剖](https://www.ncbi.nlm.nih.gov/sites/books/NBK482304/?report=reader)，保留原眼眶顶点，只在同向面之间平滑局部法线，让上睑下移幅度大于下睑上移幅度。眼睛、睫毛、发型与眼镜沿用投稿的表面与纹理。虹膜区域由原眼骨牵引，不重复叠加旧眼球。眨眼按表面形变实现，闭眼时存在纹理压缩的局限。
 - 参照[口轮匝肌](https://www.ncbi.nlm.nih.gov/books/NBK545169/)和[颞下颌关节](https://www.ncbi.nlm.nih.gov/books/NBK538486/)，沿实际唇缝分离上下唇，调整收唇、口角向外上方牵拉和下颌旋转前移的形变终点。保留原牙齿、舌头和语音时序。原 Blender 体表的六个表情形变用作方向与活动范围对照，具体幅度按各自五官适配。
 - [比对脚本](../../blender/check_transplant.py)核对 8 个 GLB 的骨骼、逆绑定、衣鞋与口腔网格、顶点属性、形变、贴图和身体顶点数据。身体采样截止位置为各自颈部截面最高点下方 65 mm。动态测试在左右转头、张口和起坐组合下逐点检查接缝重合误差，并对两档模型执行入座与离座轨迹测试。肌群对照适用于动画表现，未进行医学级组织仿真。
 
 ## 查看与复测
 
-[打开 40 秒双视口视频](material-preview.mp4) · [网页日景](day.jpg) · [夜景](night.jpg) · [四人近景](actors.jpg) · [手机模拟](mobile.jpg) · [复测数据](audit.json)
+[上一版材质预览（40 秒）](material-preview.mp4) · [网页日景](day.jpg) · [夜景](night.jpg) · [四人近景](actors.jpg) · [手机模拟](mobile.jpg) · [复测数据](audit.json)
 
-视频来自 Blender 5.3 的两个 Material Preview 视口，左侧为完整站姿，右侧为头肩特写。两侧显示同一个角色。全身视口每段绕行一周，面部视口在两侧约 45° 之间转动。每段包含眨眼、微笑、开口和收唇。视频按 24 fps 逐帧采集，1920 × 1080，共 960 帧，无音轨。没有把布料模拟速度或视口刷新速度当作实时帧率。
+历史视频记录修正脸型前的版本。视频来自 Blender 5.3 的两个 Material Preview 视口，左侧为完整站姿，右侧为头肩特写。两侧显示同一个角色。全身视口每段绕行一周，面部视口在两侧约 45° 之间转动。每段包含眨眼、微笑、开口和收唇。视频按 24 fps 逐帧采集，1920 × 1080，共 960 帧，无音轨。没有把布料模拟速度或视口刷新速度当作实时帧率。
 
 | 起点 | Blender 文件 | 身高设定 | 两眼骨中心间距 | 桌面三角面 | 手机三角面 |
 |---|---|---:|---:|---:|---:|
-| 00:00 | [女学生](../../blender/fullbody/student-f.blend) | 164 cm | 60.5 mm | 155,796 | 103,204 |
-| 00:10 | [男学生](../../blender/fullbody/student-m.blend) | 176 cm | 63.2 mm | 157,608 | 86,746 |
-| 00:20 | [女导师](../../blender/fullbody/teacher-f.blend) | 167 cm | 61.4 mm | 166,308 | 82,942 |
-| 00:30 | [男导师](../../blender/fullbody/teacher-m.blend) | 179 cm | 65.3 mm | 235,514 | 97,393 |
+| 00:00 | [女学生](../../blender/fullbody/student-f.blend) | 164 cm | 60.5 mm | 155,801 | 103,208 |
+| 00:10 | [男学生](../../blender/fullbody/student-m.blend) | 176 cm | 63.2 mm | 157,592 | 86,734 |
+| 00:20 | [女导师](../../blender/fullbody/teacher-f.blend) | 167 cm | 61.4 mm | 166,324 | 82,948 |
+| 00:30 | [男导师](../../blender/fullbody/teacher-m.blend) | 179 cm | 65.3 mm | 235,522 | 97,397 |
 
 四个文件均内嵌贴图。打开后可用 Z 菜单选择材质预览。切换叠加层可查看骨架，在对象数据属性中选中 HeadPR5 可调节六个面部形态键，Dermis 和 Garment 沿用原身体肌群控制。Garment 有独立蒙皮、布料模拟和 1.8 mm 厚度。原身体皮肤先参与碰撞，后面的 Under clothing 修改器遮住衣服里面的面。调整服装时可单独关闭这个遮罩。身体碰撞外距 3 mm，服装碰撞与自碰撞间距均为 3 mm。已逐个打开四份文件试算前五帧并核对顶点有限值，整段动态接触仍需按具体动作复核。
 
@@ -59,6 +59,7 @@ blender --background --factory-startup --disable-autoexec --python-exit-code 1 -
 blender --factory-startup --disable-autoexec --window-geometry 40 40 1920 1080 --python-exit-code 1 --python blender/material_preview.py --
 ffmpeg -framerate 24 -i artifacts/material-movie/%04d.png -frames:v 960 -vcodec libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -movflags +faststart -an material-preview.mp4
 python blender/check_transplant.py
+python blender/check_face_scale.py
 npm ci
 node --test --test-concurrency=1 scripts/*.test.mjs
 npm run build

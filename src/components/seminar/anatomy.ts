@@ -7,6 +7,52 @@ const X=new Vector3(1,0,0), Y=new Vector3(0,1,0), Z=new Vector3(0,0,1)
 const vertebrae=['L5','L4','L3','L2','L1',...Array.from({length:12},(_,i)=>'T'+(12-i)),
   'C7','C6','C5','C4','C3','C2','C1']
 
+// Millimetres in the rigidly translated bind mesh: eye height, half pupil
+// spacing, lip height, frontal depth. All maps follow the expression and rig.
+const regions: Record<string, [number, number, number, number]> = {
+  'student-f':[1527.68,32,1468.18,144], 'student-m':[1630.57,32,1572.27,156],
+  'teacher-f':[1550.95,29.8,1494.95,154], 'teacher-m':[1664.42,31,1604.02,158],
+}
+
+function portraitSkin(mat: MeshStandardMaterial, role: string) {
+  const tint = role === 'student-m' ? [.90,.89,.80] :
+    role === 'teacher-m' ? [1.06,.99,.89] : [.99,.88,.75]
+  mat.color.fromArray(tint)
+  mat.roughness=1
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.zones={value:new Vector4(...regions[role])}
+    shader.vertexShader='varying vec3 restMm;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nrestMm=1000.*position;')
+    shader.fragmentShader='varying vec3 restMm; uniform vec4 zones;\n'+shader.fragmentShader
+      .replace('#include <map_fragment>',`#include <map_fragment>
+        float frontal=smoothstep(zones.w-38.,zones.w-21.,restMm.z);
+        vec2 orbit=vec2(abs(restMm.x)-zones.y,restMm.y-zones.x);
+        float eyes=frontal*(1.-smoothstep(.55,1.13,length(orbit/vec2(16.,6.4))));
+        float mouth=frontal*(1.-smoothstep(.55,1.18,length(
+          vec2(restMm.x,restMm.y-zones.z-.0023*restMm.x*restMm.x)/vec2(27.,8.))));
+        float skinMask=smoothstep(.04,.25,dot(diffuseColor.rgb,vec3(.21,.72,.07)))*(1.-eyes);
+        vec2 cheek=vec2(abs(restMm.x)-37.,orbit.y+23.)/vec2(20.,14.);
+        float flushMask=exp(-dot(cheek,cheek))*frontal*skinMask;
+        diffuseColor.rgb*=mix(vec3(1.),vec3(1.,.93,.90),skinMask);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(1.04,.82,.77),flushMask);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(1.06,.84,.83),mouth);
+        vec2 iris=vec2(sign(restMm.x)*orbit.x,orbit.y);
+        float pupil=(1.-smoothstep(2.2,5.45,length(iris)))*eyes;
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.48,.41,.39),pupil);
+        float footprint=max(length(dFdx(restMm)),length(dFdy(restMm)));
+        float glint=1.-smoothstep(.45,1.04+.35*footprint,length(iris-vec2(1.28,1.8)));
+        totalEmissiveRadiance+=vec3(.86,.82,.74)*eyes*glint*(1.-smoothstep(1.,3.,footprint));`)
+      .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+        float finish=clamp(.18+.4*roughnessFactor-.225*eyes-.11*mouth,.21,.64);
+        roughnessFactor=mix(roughnessFactor,finish,max(eyes,skinMask));`)
+      .replace('#include <opaque_fragment>',`
+        float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+        outgoingLight+=skinMask*diffuseColor.rgb*vec3(.155,.057,.032)*(.23+rim*rim);
+        #include <opaque_fragment>`)
+  }
+  mat.customProgramCacheKey=()=> 'portrait-pr5-rigid-v1'
+}
+
 function dress(mesh:SkinnedMesh, role:string, cloth:number[], textile?:Texture) {
   const mat=(mesh.material as MeshStandardMaterial).clone()
   mesh.material=mat
@@ -27,16 +73,10 @@ function dress(mesh:SkinnedMesh, role:string, cloth:number[], textile?:Texture) 
     mat.envMapIntensity=.94
     mesh.castShadow=false
   }
-  if(mat.name==='Dermis'||mat.name==='PR5'){
+  if(mat.name==='PR5') portraitSkin(mat,role)
+  if(mat.name==='Dermis'){
     mat.roughness=.59
     mat.color.setRGB(1,.94,.90)
-    if(mat.name==='PR5'){
-      // The scans use a cooler albedo than the four host necks.
-      const tint=role==='student-m' ? [.90,.89,.80]:
-        role==='teacher-m' ? [1.06,.99,.89]:[.99,.88,.75]
-      mat.color.setRGB(tint[0],tint[1],tint[2])
-      mat.roughness=.78
-    }
     mat.onBeforeCompile=shader=>{
       shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
         float edge=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);

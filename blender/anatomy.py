@@ -371,7 +371,9 @@ def build(label,vertices,weights,uv,faces,tex,shapes=None):
             # The collider sees the complete body. Only occluded faces are
             # hidden downstream, and artists can toggle the mask at any time.
             group=ob.vertex_groups.new(name='Covered')
-            group.add([i for i,v in enumerate(used) if v in hidden and xyz[v,2]<neck_plane-.033],1.,'REPLACE')
+            # Give the shirt collar a full ring of skin behind its front edge.
+            group.add([i for i,v in enumerate(used) if v in hidden and
+                       xyz[v,2]<neck_plane-(.064 if abs(xyz[v,0])<.092 else .033)],1.,'REPLACE')
             mask=ob.modifiers.new('Under clothing','MASK')
             mask.vertex_group=group.name
             mask.invert_vertex_group=True

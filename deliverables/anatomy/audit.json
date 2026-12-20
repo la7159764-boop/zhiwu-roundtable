@@ -6,13 +6,13 @@
     "head_shape_keys": 6,
     "donor_blob": "5f89bad421d92e52f504f9567d8e5a786f1706e3",
     "head_clipped": 73291,
-    "head_refined": 76016,
+    "head_refined": 76021,
     "cloth_mm": 1.8,
     "simulated_frames": 5,
     "cloth_max_displacement_mm": 6.93,
     "eye_spacing_mm": 60.5,
-    "desktop_triangles": 155796,
-    "mobile_triangles": 103204
+    "desktop_triangles": 155801,
+    "mobile_triangles": 103208
   },
   {
     "name": "student-m",
@@ -21,13 +21,13 @@
     "head_shape_keys": 6,
     "donor_blob": "13208a3106d0b7795100850862f3b7fed3c01952",
     "head_clipped": 50495,
-    "head_refined": 52836,
+    "head_refined": 52820,
     "cloth_mm": 1.8,
     "simulated_frames": 5,
     "cloth_max_displacement_mm": 7.61,
     "eye_spacing_mm": 63.2,
-    "desktop_triangles": 157608,
-    "mobile_triangles": 86746
+    "desktop_triangles": 157592,
+    "mobile_triangles": 86734
   },
   {
     "name": "teacher-f",
@@ -36,13 +36,13 @@
     "head_shape_keys": 6,
     "donor_blob": "86471e1fba85af766576788acc5740daaaf12d2a",
     "head_clipped": 42160,
-    "head_refined": 44432,
+    "head_refined": 44448,
     "cloth_mm": 1.8,
     "simulated_frames": 5,
     "cloth_max_displacement_mm": 8.91,
     "eye_spacing_mm": 61.4,
-    "desktop_triangles": 166308,
-    "mobile_triangles": 82942
+    "desktop_triangles": 166324,
+    "mobile_triangles": 82948
   },
   {
     "name": "teacher-m",
@@ -51,12 +51,12 @@
     "head_shape_keys": 6,
     "donor_blob": "69d75fb488ffe9cb993a3ab0775ef33831385086",
     "head_clipped": 37943,
-    "head_refined": 40065,
+    "head_refined": 40073,
     "cloth_mm": 1.8,
     "simulated_frames": 5,
     "cloth_max_displacement_mm": 7.56,
     "eye_spacing_mm": 65.3,
-    "desktop_triangles": 235514,
-    "mobile_triangles": 97393
+    "desktop_triangles": 235522,
+    "mobile_triangles": 97397
   }
 ]
