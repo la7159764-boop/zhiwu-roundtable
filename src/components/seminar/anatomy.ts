@@ -27,30 +27,37 @@ function portraitSkin(mat: MeshStandardMaterial, role: string) {
       .replace('#include <map_fragment>',`#include <map_fragment>
         float frontal=smoothstep(zones.w-38.,zones.w-21.,restMm.z);
         vec2 orbit=vec2(abs(restMm.x)-zones.y,restMm.y-zones.x);
-        float eyes=frontal*(1.-smoothstep(.55,1.13,length(orbit/vec2(16.,6.4))));
-        float mouth=frontal*(1.-smoothstep(.55,1.18,length(
-          vec2(restMm.x,restMm.y-zones.z-.0023*restMm.x*restMm.x)/vec2(27.,8.))));
-        float skinMask=smoothstep(.04,.25,dot(diffuseColor.rgb,vec3(.21,.72,.07)))*(1.-eyes);
+        float eyes=frontal*(1.-smoothstep(.45,.97,length(orbit/vec2(10.5,3.6))));
+        float mouth=frontal*(1.-smoothstep(.52,1.12,length(
+          vec2(restMm.x,restMm.y-zones.z-.0023*restMm.x*restMm.x)/vec2(26.,7.4))));
+        float topHair=smoothstep(zones.x+46.,zones.x+64.,restMm.y);
+        float backHair=smoothstep(zones.w-48.,zones.w-70.,restMm.z);
+        float skinGeom=(1.-topHair)*(1.-backHair);
+        float skinMask=smoothstep(.05,.24,dot(diffuseColor.rgb,vec3(.21,.72,.07)))*skinGeom*(1.-eyes);
         vec2 cheek=vec2(abs(restMm.x)-37.,orbit.y+23.)/vec2(20.,14.);
         float flushMask=exp(-dot(cheek,cheek))*frontal*skinMask;
         diffuseColor.rgb*=mix(vec3(1.),vec3(1.,.93,.90),skinMask);
-        diffuseColor.rgb*=mix(vec3(1.),vec3(1.04,.82,.77),flushMask);
-        diffuseColor.rgb*=mix(vec3(1.),vec3(1.06,.84,.83),mouth);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(1.04,.83,.79),flushMask);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(1.06,.83,.82),mouth);
         vec2 iris=vec2(sign(restMm.x)*orbit.x,orbit.y);
-        float pupil=(1.-smoothstep(2.2,5.45,length(iris)))*eyes;
-        diffuseColor.rgb*=mix(vec3(1.),vec3(.48,.41,.39),pupil);
+        float pupil=(1.-smoothstep(2.0,4.85,length(iris)))*eyes;
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.42,.35,.32),pupil);
         float footprint=max(length(dFdx(restMm)),length(dFdy(restMm)));
-        float glint=1.-smoothstep(.45,1.04+.35*footprint,length(iris-vec2(1.28,1.8)));
-        totalEmissiveRadiance+=vec3(.86,.82,.74)*eyes*glint*(1.-smoothstep(1.,3.,footprint));`)
+        float glint=1.-smoothstep(.42,.96+.35*footprint,length(iris-vec2(1.18,1.35)));
+        totalEmissiveRadiance+=vec3(.92,.88,.82)*eyes*glint*(1.-smoothstep(1.,3.,footprint));`)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-        float finish=clamp(.18+.4*roughnessFactor-.225*eyes-.11*mouth,.21,.64);
-        roughnessFactor=mix(roughnessFactor,finish,max(eyes,skinMask));`)
+        float hairFinish=clamp(.64+.20*roughnessFactor,.64,.82);
+        float skinFinish=clamp(.34+.22*roughnessFactor,.36,.52);
+        float finish=mix(hairFinish,skinFinish,skinMask);
+        finish=mix(finish,.26,mouth);
+        finish=mix(finish,.10,eyes);
+        roughnessFactor=finish;`)
       .replace('#include <opaque_fragment>',`
         float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
-        outgoingLight+=skinMask*diffuseColor.rgb*vec3(.155,.057,.032)*(.23+rim*rim);
+        outgoingLight+=skinMask*diffuseColor.rgb*vec3(.175,.068,.038)*(.26+rim*rim);
         #include <opaque_fragment>`)
   }
-  mat.customProgramCacheKey=()=> 'portrait-pr5-rigid-v1'
+  mat.customProgramCacheKey=()=> 'portrait-pr5-rigid-v2'
 }
 
 function dress(mesh:SkinnedMesh, role:string, cloth:number[], textile?:Texture) {
@@ -75,15 +82,15 @@ function dress(mesh:SkinnedMesh, role:string, cloth:number[], textile?:Texture) 
   }
   if(mat.name==='PR5') portraitSkin(mat,role)
   if(mat.name==='Dermis'){
-    mat.roughness=.59
-    mat.color.setRGB(1,.94,.90)
+    mat.roughness=.46
+    mat.color.multiplyScalar(.98)
     mat.onBeforeCompile=shader=>{
       shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
         float edge=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
-        outgoingLight+=diffuseColor.rgb*vec3(.092,.048,.031)*(.35+edge);
+        outgoingLight+=diffuseColor.rgb*vec3(.155,.062,.036)*(.26+edge*edge);
         #include <opaque_fragment>`)
     }
-    mat.customProgramCacheKey=()=> 'dermis-v2'
+    mat.customProgramCacheKey=()=> 'dermis-v3'
   }
   if(mat.name==='Garment' && textile){
     mat.color.setRGB(...cloth.map(v=>clamp(.74+.26*v,.76,1.16)) as [number,number,number])

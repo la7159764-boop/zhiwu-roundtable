@@ -51,7 +51,7 @@ def setup(role):
         sc.cycles.device='GPU'
     sc.view_settings.view_transform='AgX'
     sc.view_settings.look='AgX - Medium High Contrast'
-    sc.view_settings.exposure=-.31
+    sc.view_settings.exposure=-.25
     sc.render.image_settings.file_format='PNG'
     sc.render.image_settings.color_mode='RGB'
     sc.render.filepath=str((opts.out/(role+'.png')).resolve())
@@ -59,8 +59,8 @@ def setup(role):
     sc.world=world
     world.use_nodes=True
     bg=world.node_tree.nodes['Background']
-    bg.inputs[0].default_value=(.27,.34,.42,1)
-    bg.inputs[1].default_value=.36
+    bg.inputs[0].default_value=(.30,.36,.44,1)
+    bg.inputs[1].default_value=.42
     bones=sc.objects['Anatomy'].data.bones
     z=(bones['eye.L'].head_local.z+bones['eye.R'].head_local.z)/2
     z=sc.objects['HeadPR5'].get('source_eye_height',z)
@@ -83,12 +83,12 @@ def setup(role):
     camera.ortho_scale=.372
     cam.location=pos(0,1.23,0)
     cam.rotation_euler=(-to_eye).to_track_quat('-Z','Y').to_euler()
-    light('Key',pos(.64,.56,.48),target,18.,.57,(1.,.79,.66))
-    light('Fill',pos(-.69,.37,.21),target,6.0,.86,(.62,.80,1.))
-    light('Edge',pos(.36,-.48,.43),target,11,.4,(1.,.72,.46))
-    light('Sky',pos(-.36,-.34,.55),target,9,.45,(.67,.83,1.))
-    light('Bounce',pos(.06,.22,-.40),target,.86,.48,(1.,.63,.50))
-    light('Catchlight',pos(-.18,.63,.24),target,.88,.092,(1.,.93,.86))
+    light('Key',pos(.68,.58,.46),target,20.,.88,(1.,.84,.72))
+    light('Fill',pos(-.72,.42,.22),target,7.4,1.15,(.68,.84,1.))
+    light('Edge',pos(.40,-.50,.44),target,9.5,.55,(1.,.78,.56))
+    light('Sky',pos(-.34,-.32,.58),target,6.2,.72,(.70,.85,1.))
+    light('Bounce',pos(.05,.24,-.42),target,1.25,.65,(1.,.72,.58))
+    light('Catchlight',pos(-.16,.64,.22),target,.65,.11,(1.,.95,.88))
     # Camera-only radial backdrop. It neither tints the skin nor shadows the model.
     bpy.ops.mesh.primitive_plane_add(size=2,location=pos(0,-1.2,0),rotation=cam.rotation_euler)
     plane=bpy.context.object

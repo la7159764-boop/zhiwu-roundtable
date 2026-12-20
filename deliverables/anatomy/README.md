@@ -26,10 +26,10 @@
 
 | 起点 | Blender 文件 | 身高设定 | 两眼骨中心间距 | 桌面三角面 | 手机三角面 |
 |---|---|---:|---:|---:|---:|
-| 00:00 | [女学生](../../blender/fullbody/student-f.blend) | 164 cm | 60.5 mm | 155,801 | 103,208 |
-| 00:10 | [男学生](../../blender/fullbody/student-m.blend) | 176 cm | 63.2 mm | 157,592 | 86,734 |
-| 00:20 | [女导师](../../blender/fullbody/teacher-f.blend) | 167 cm | 61.4 mm | 166,324 | 82,948 |
-| 00:30 | [男导师](../../blender/fullbody/teacher-m.blend) | 179 cm | 65.3 mm | 235,522 | 97,397 |
+| 00:00 | [女学生](../../blender/fullbody/student-f.blend) | 164 cm | 60.5 mm | 156,201 | 103,608 |
+| 00:10 | [男学生](../../blender/fullbody/student-m.blend) | 176 cm | 63.2 mm | 158,040 | 87,182 |
+| 00:20 | [女导师](../../blender/fullbody/teacher-f.blend) | 167 cm | 61.4 mm | 166,596 | 83,220 |
+| 00:30 | [男导师](../../blender/fullbody/teacher-m.blend) | 179 cm | 65.3 mm | 236,006 | 97,881 |
 
 四个文件均内嵌贴图。打开后可用 Z 菜单选择材质预览。切换叠加层可查看骨架，在对象数据属性中选中 HeadPR5 可调节六个面部形态键，Dermis 和 Garment 沿用原身体肌群控制。Garment 有独立蒙皮、布料模拟和 1.8 mm 厚度。原身体皮肤先参与碰撞，后面的 Under clothing 修改器遮住衣服里面的面。调整服装时可单独关闭这个遮罩。身体碰撞外距 3 mm，服装碰撞与自碰撞间距均为 3 mm。已逐个打开四份文件试算前五帧并核对顶点有限值，整段动态接触仍需按具体动作复核。
 

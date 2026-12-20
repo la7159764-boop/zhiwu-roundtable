@@ -50,6 +50,17 @@ def read_source(role):
             read(primitive['indices'],'<u4',3))
 
 
+ROLE_TINT={
+    'student-f':(.99,.94,.82,1.),'student-m':(.90,.93,.82,1.),
+    'teacher-f':(.96,.90,.76,1.),'teacher-m':(1.07,1.08,.96,1.)}
+SKIN_WARM=(1.0,.90,.865)
+
+
+def srgb_to_linear(c):
+    c=np.clip(c,0.,1.)
+    return np.where(c<=.04045,c/12.92,((c+.055)/1.055)**2.4)
+
+
 def shader(role,mobile,exporting):
     material=bpy.data.materials.new('PR5')
     material.use_nodes=True
@@ -67,14 +78,12 @@ def shader(role,mobile,exporting):
     tint.location=(-330,360)
     tint.blend_type='MULTIPLY'
     tint.inputs[0].default_value=1.
-    tint.inputs[2].default_value={
-        'student-f':(.99,.94,.82,1.),'student-m':(.9,.93,.82,1.),
-        'teacher-f':(.96,.9,.76,1.),'teacher-m':(1.07,1.08,.96,1.)}[role]
+    tint.inputs[2].default_value=ROLE_TINT[role]
     link(image('diffuse',400),tint.inputs[1])
     link(tint.outputs[0],bsdf.inputs['Base Color'])
     normal=tree.nodes.new('ShaderNodeNormalMap')
     normal.location=(-285,-375)
-    normal.inputs['Strength'].default_value=.56
+    normal.inputs['Strength'].default_value=.52
     link(image('normal',-350,True),normal.inputs['Color'])
     link(normal.outputs[0],bsdf.inputs['Normal'])
     split=tree.nodes.new('ShaderNodeSeparateColor')
@@ -83,12 +92,12 @@ def shader(role,mobile,exporting):
     link(split.outputs[1],bsdf.inputs['Roughness'])
     bsdf.inputs['Metallic'].default_value=0
     if not exporting:
-        skin_shader(material,bsdf,tint.outputs[0],split.outputs[1],normal.outputs[0])
+        skin_shader(material,bsdf,tint.outputs[0],split.outputs[1],normal)
     return material
 
 
-def skin_shader(material, bsdf, base, roughness, normal):
-    """Studio skin. PR5 uses a single atlas for skin, frames and hair."""
+def skin_shader(material, bsdf, base, roughness, normal_node):
+    """3D-animation studio skin. PR5 uses a single atlas for skin, frames and hair."""
     tree=material.node_tree
     link=tree.links.new
     def node(kind,x,y,label):
@@ -99,12 +108,21 @@ def skin_shader(material, bsdf, base, roughness, normal):
     def plug(socket,value):
         if hasattr(value,'node'): link(value,socket)
         else: socket.default_value=value
-    def mathop(op,a,b,x,y):
+    def mathop(op,a,b,x,y,clamp=False):
         n=node('Math',x,y,op.title())
         n.operation=op
+        n.use_clamp=clamp
         plug(n.inputs[0],a)
         plug(n.inputs[1],b)
         return n.outputs[0]
+    def mixval(fac,a,b,x,y,label='Mix'):
+        n=node('Mix',x,y,label)
+        n.data_type='FLOAT'
+        n.clamp_factor=True
+        plug(n.inputs['Factor'],fac)
+        plug(n.inputs['A'],a)
+        plug(n.inputs['B'],b)
+        return n.outputs['Result']
     def tint(color,mask,factor,x,y):
         n=node('MixRGB',x,y,'Skin · local tint')
         n.blend_type='MULTIPLY'
@@ -112,27 +130,30 @@ def skin_shader(material, bsdf, base, roughness, normal):
         link(color,n.inputs[1])
         n.inputs[2].default_value=(*factor,1.)
         return n.outputs[0]
-    bsdf.location=(1010,240)
-    tree.nodes.get('Material Output').location=(1360,240)
-    region=node('Attribute',-680,1060,'R cheeks · G eyes · B lips')
+    bsdf.location=(1060,240)
+    tree.nodes.get('Material Output').location=(1420,240)
+    region=node('Attribute',-720,1060,'R blush · G eye · B lips · A skin-geom')
     region.attribute_name='Face zones'
-    split=node('SeparateColor',-430,1070,'Facial masks')
+    split=node('SeparateColor',-460,1070,'Facial masks')
     link(region.outputs['Color'],split.inputs[0])
     cheek,eye,lip=split.outputs[:3]
-    # Suppress scattering on hair, brows, glasses and painted irises.
-    lum=node('RGBToBW',-100,120,'Pigment')
+    skin_geom=region.outputs['Alpha']
+    # Isolate skin from dark hair, brows, glasses and painted eyes using both
+    # texture luminance and geometric head region (protecting light bangs & crown).
+    lum=node('RGBToBW',-120,120,'Pigment')
     link(base,lum.inputs[0])
-    ramp=node('MapRange',110,95,'Skin isolation')
+    ramp=node('MapRange',90,95,'Skin isolation')
     ramp.interpolation_type='SMOOTHSTEP'
-    ramp.inputs['From Min'].default_value=.042
-    ramp.inputs['From Max'].default_value=.25
+    ramp.inputs['From Min'].default_value=.052
+    ramp.inputs['From Max'].default_value=.24
     link(lum.outputs[0],ramp.inputs[0])
-    use=mathop('MULTIPLY',ramp.outputs[0],mathop('SUBTRACT',1.,eye,80,420),330,253)
-    color=tint(base,use,(1.0,.875,.84),115,830)
-    color=tint(color,cheek,(1.065,.79,.755),375,830)
-    color=tint(color,lip,(1.08,.76,.78),642,830)
-    # A tiny, feathered catchlight in the donor's painted irises. Coordinates
-    # are attached to the surface, so the highlight compresses with each blink.
+    use_geom=mathop('MULTIPLY',ramp.outputs[0],skin_geom,240,175,clamp=True)
+    use=mathop('MULTIPLY',use_geom,mathop('SUBTRACT',1.,eye,80,420,clamp=True),390,253,clamp=True)
+    color=tint(base,use,SKIN_WARM,115,830)
+    color=tint(color,mathop('MULTIPLY',cheek,use,240,940,clamp=True),(1.055,.815,.78),395,830)
+    color=tint(color,lip,(1.08,.75,.77),642,830)
+    # Crisp, lively 3D-animation iris depth and catchlights tightly clipped to
+    # the real palpebral aperture (never spilling onto lower eyelids).
     coords=node('Attribute',-590,1720,'Corneal coordinates')
     coords.attribute_name='Orbital position'
     def disc(x,y,radius,at):
@@ -142,48 +163,132 @@ def skin_shader(material, bsdf, base, roughness, normal):
         d.inputs[1].default_value=(x,y,0)
         falloff=node('MapRange',-90,at,'Feather')
         falloff.interpolation_type='SMOOTHSTEP'
-        falloff.inputs['From Min'].default_value=radius*.45
+        falloff.inputs['From Min'].default_value=radius*.42
         falloff.inputs['From Max'].default_value=radius
         falloff.inputs['To Min'].default_value=1
         falloff.inputs['To Max'].default_value=0
         link(d.outputs['Value'],falloff.inputs[0])
         return falloff.outputs[0]
-    centre=disc(0.,0.,5.45,1450)
-    color=tint(color,mathop('MULTIPLY',centre,eye,210,1180),(.44,.37,.34),685,1140)
+    centre=disc(0.,0.,4.85,1450)
+    color=tint(color,mathop('MULTIPLY',centre,eye,210,1180,clamp=True),(.32,.26,.24),685,1140)
     link(color,bsdf.inputs['Base Color'])
-    gleam=disc(1.28,1.8,1.04,1780)
-    dot=disc(-1.85,-1.08,.46,2100)
-    dots=mathop('ADD',gleam,mathop('MULTIPLY',dot,.58,130,2110),380,1830)
-    bsdf.inputs['Emission Color'].default_value=(1.,.94,.85,1.)
-    link(mathop('MULTIPLY',dots,eye,650,1820),bsdf.inputs['Emission Strength'])
-    bsdf.subsurface_method='RANDOM_WALK'
+    gleam=disc(1.18,1.35,.96,1780)
+    dot=disc(-1.55,-.95,.42,2100)
+    dots=mathop('ADD',gleam,mathop('MULTIPLY',dot,.55,130,2110),380,1830)
+    bsdf.inputs['Emission Color'].default_value=(1.,.97,.92,1.)
+    link(mathop('MULTIPLY',mathop('MULTIPLY',dots,eye,560,1820),1.32,740,1820),bsdf.inputs['Emission Strength'])
+    # Match Dermis/NeckJoin SSS (0.14) cleanly across the lower throat seam
+    # while keeping full 3D-animation subsurface glow (0.38) on face & ears.
+    bsdf.subsurface_method='BURLEY'
     bsdf.inputs['IOR'].default_value=1.42
-    bsdf.inputs['Subsurface Radius'].default_value=(1.,.49,.29)
-    bsdf.inputs['Subsurface Scale'].default_value=.0026
-    link(mathop('MULTIPLY',use,.27,645,280),bsdf.inputs['Subsurface Weight'])
-    spec=mathop('MULTIPLY',roughness,.40,36,-250)
-    spec=mathop('ADD',spec,.18,245,-265)
-    spec=mathop('SUBTRACT',spec,mathop('MULTIPLY',eye,.225,247,-470),485,-246)
-    spec=mathop('SUBTRACT',spec,mathop('MULTIPLY',lip,.11,475,-480),724,-222)
+    bsdf.inputs['Subsurface Radius'].default_value=(1.,.36,.20)
+    bsdf.inputs['Subsurface Scale'].default_value=.0028
+    sss_seam=node('Attribute',-720,860,'Throat SSS fade')
+    sss_seam.attribute_name='Throat fade'
+    sss_w=mixval(sss_seam.outputs['Fac'],.38,.14,420,310,'Face-to-Throat SSS')
+    link(mathop('MULTIPLY',use,sss_w,645,280),bsdf.inputs['Subsurface Weight'])
+    bsdf.inputs['Diffuse Roughness'].default_value=.18
+    bsdf.inputs['Sheen Roughness'].default_value=.45
+    bsdf.inputs['Sheen Tint'].default_value=(1.,.90,.84,1.)
+    link(mathop('MULTIPLY',use,.16,645,150),bsdf.inputs['Sheen Weight'])
+    # Separate roughness & specular for hair vs skin vs lips vs eyes so dark
+    # hair has a soft matte animation finish instead of glossy plastic glare.
+    hair_rough=mathop('ADD',mathop('MULTIPLY',roughness,.20,-40,-170),.64,150,-170,clamp=True)
+    skin_rough=mathop('ADD',mathop('MULTIPLY',roughness,.22,-40,-290),.34,150,-290,clamp=True)
+    spec=mixval(use,hair_rough,skin_rough,350,-230,'Hair/Skin Roughness')
+    spec=mixval(lip,spec,.25,540,-230,'Lip Roughness')
+    spec=mixval(eye,spec,.07,730,-230,'Eye Roughness')
     link(spec,bsdf.inputs['Roughness'])
-    bsdf.inputs['Coat Roughness'].default_value=.22
-    link(mathop('MULTIPLY',eye,.26,724,50),bsdf.inputs['Coat Weight'])
-    coords=node('TexCoord',-600,-865,'Undeformed coordinates')
+    spec_lvl=mixval(use,.20,.44,540,-90,'Hair/Skin Specular')
+    spec_lvl=mixval(eye,spec_lvl,.70,730,-90,'Eye Specular')
+    link(spec_lvl,bsdf.inputs['Specular IOR Level'])
+    bsdf.inputs['Coat Roughness'].default_value=.08
+    coat=mathop('ADD',mathop('MULTIPLY',eye,.46,560,40),mathop('MULTIPLY',lip,.15,560,-20),750,20,clamp=True)
+    link(coat,bsdf.inputs['Coat Weight'])
+    # Soften scanned normal noise on skin while retaining hair strand relief.
+    norm_str=mixval(use,.48,.34,120,-480,'Normal Strength')
+    link(norm_str,normal_node.inputs['Strength'])
+    tco=node('TexCoord',-600,-865,'Undeformed coordinates')
     noise=node('TexNoise',-319,-865,'Fine skin grain')
-    noise.inputs['Scale'].default_value=1250.
-    noise.inputs['Detail'].default_value=2.2
-    link(coords.outputs['Object'],noise.inputs['Vector'])
+    noise.inputs['Scale'].default_value=1450.
+    noise.inputs['Detail'].default_value=2.5
+    noise.inputs['Roughness'].default_value=.55
+    link(tco.outputs['Object'],noise.inputs['Vector'])
     bump=node('Bump',610,-765,'Micro relief')
-    bump.inputs['Distance'].default_value=.00010
-    link(mathop('MULTIPLY',use,.145,320,-725),bump.inputs['Strength'])
+    bump.inputs['Distance'].default_value=.00007
+    link(mathop('MULTIPLY',use,.10,320,-725),bump.inputs['Strength'])
     link(noise.outputs['Fac'],bump.inputs['Height'])
-    link(normal,bump.inputs['Normal'])
+    link(normal_node.outputs[0],bump.inputs['Normal'])
     link(bump.outputs['Normal'],bsdf.inputs['Normal'])
+
+
+def align_dermis_material(role, ob, skin, top_z, exporting):
+    """Match Dermis/NeckJoin color, SSS, sheen and roughness to HeadPR5 throat."""
+    mat=skin.active_material
+    if mat is None or not mat.use_nodes: return
+    # Measure median front-throat diffuse RGB on HeadPR5 vs Dermis atlas.
+    hp=ob.data
+    hmat=hp.materials[0]
+    htex=next(nd.image for nd in hmat.node_tree.nodes if nd.type=='TEX_IMAGE' and 'diffuse' in nd.image.name)
+    w,h=htex.size
+    pix=np.empty(len(htex.pixels),np.float32); htex.pixels.foreach_get(pix); pix=pix.reshape(h,w,4)
+    uvs=np.empty(len(hp.loops)*2,np.float32); hp.uv_layers.active.data.foreach_get('uv',uvs); uvs=uvs.reshape(-1,2)
+    vidx=np.empty(len(hp.loops),np.int32); hp.loops.foreach_get('vertex_index',vidx)
+    hp_vs=np.array([v.co[:] for v in hp.vertices])
+    throat=(np.abs(hp_vs[vidx,0])<.042)&(hp_vs[vidx,1]<-.02)&(np.abs(hp_vs[vidx,2]-top_z)<.010)
+    if throat.sum()<12:
+        throat=(np.abs(hp_vs[vidx,0])<.055)&(hp_vs[vidx,1]<-.01)&(np.abs(hp_vs[vidx,2]-top_z)<.018)
+    tu=np.clip((uvs[throat,0]*w).astype(int),0,w-1)
+    tv=np.clip((uvs[throat,1]*h).astype(int),0,h-1)
+    head_rgb=np.median(pix[tv,tu,:3],axis=0)
+    dtex=next(nd.image for nd in mat.node_tree.nodes if nd.type=='TEX_IMAGE')
+    dw,dh=dtex.size
+    dpix=np.empty(len(dtex.pixels),np.float32); dtex.pixels.foreach_get(dpix); dpix=dpix.reshape(dh,dw,4)
+    du,dv=int(.378*dw),int(.933*dh)
+    derm_rgb=np.median(dpix[dv-6:dv+6,du-6:du+6,:3],axis=(0,1))
+    # Match in linear rendering space including ROLE_TINT and studio SKIN_WARM.
+    head_lin=srgb_to_linear(head_rgb)*np.array(ROLE_TINT[role][:3])
+    if not exporting: head_lin=head_lin*np.array(SKIN_WARM)
+    derm_lin=srgb_to_linear(derm_rgb)
+    ratio=np.clip(head_lin/np.maximum(derm_lin,1e-4),.70,1.35)
+    tree=mat.node_tree
+    bsdf=tree.nodes.get('Principled BSDF')
+    if exporting:
+        # glTF multiplies baseColorTexture by baseColorFactor when fed through MixRGB.
+        tint=tree.nodes.new('ShaderNodeMixRGB')
+        tint.blend_type='MULTIPLY'
+        tint.inputs[0].default_value=1.
+        tint.inputs[2].default_value=(float(ratio[0]),float(ratio[1]),float(ratio[2]),1.)
+        tex_node=next(nd for nd in tree.nodes if nd.type=='TEX_IMAGE')
+        tree.links.new(tex_node.outputs['Color'],tint.inputs[1])
+        tree.links.new(tint.outputs[0],bsdf.inputs['Base Color'])
+        return
+    # Update existing MixRGB multiply tint created by anatomy.finish_surface.
+    mix=next((nd for nd in tree.nodes if nd.type=='MIX_RGB' and nd.blend_type=='MULTIPLY'),None)
+    if mix is not None:
+        mix.inputs[2].default_value=(float(ratio[0]),float(ratio[1]),float(ratio[2]),1.)
+    bsdf.subsurface_method='BURLEY'
+    bsdf.inputs['IOR'].default_value=1.42
+    bsdf.inputs['Subsurface Radius'].default_value=(1.,.36,.20)
+    bsdf.inputs['Subsurface Scale'].default_value=.0024
+    bsdf.inputs['Subsurface Weight'].default_value=.14
+    bsdf.inputs['Diffuse Roughness'].default_value=.18
+    bsdf.inputs['Specular IOR Level'].default_value=.44
+    bsdf.inputs['Sheen Weight'].default_value=.16
+    bsdf.inputs['Sheen Roughness'].default_value=.45
+    bsdf.inputs['Sheen Tint'].default_value=(1.,.90,.84,1.)
+    for nd in tree.nodes:
+        if nd.type=='MAP_RANGE':
+            nd.inputs['To Min'].default_value=.39
+            nd.inputs['To Max'].default_value=.48
+        elif nd.type=='BUMP':
+            nd.inputs['Strength'].default_value=.09
+            nd.inputs['Distance'].default_value=.00007
 
 
 def orbital_normals(mesh,src,eye,width,lip,depth):
     # Retain the actual cheek, brow and bridge curvature. Average neighbouring
-    # normals only on the same side of a crease. Never move the source positions.
+    # normals smoothly across lower-lid scan creases without moving any vertex.
     mesh.update()
     nx=np.array([v.normal[:] for v in mesh.vertices])
     edges=np.empty(2*len(mesh.edges),dtype='i')
@@ -192,26 +297,46 @@ def orbital_normals(mesh,src,eye,width,lip,depth):
     x,y,z=src.T
     front=fade((z-depth+37)/18)
     face=front*fade((68-abs(x))/20)*fade((eye+44-y)/22)*fade((y-lip+47)/20)
-    weight=fade(((nx[a]*nx[b]).sum(1)-.18)/.63)[:,None]
-    avg=nx.copy()
-    np.add.at(avg,a,nx[b]*weight)
-    np.add.at(avg,b,nx[a]*weight)
-    avg/=np.maximum(np.linalg.norm(avg,axis=1)[:,None],1.e-7)
-    nx+=(avg-nx)*(.49*face[:,None])
-    nx/=np.maximum(np.linalg.norm(nx,axis=1)[:,None],1.e-7)
+    # Extra-gentle normal smoothing on the under-eye/lower-lid seam to remove
+    # harsh scan creases (e.g. student-m) while keeping exact vertex positions.
+    under_eye=front*fade((21-abs(abs(x)-width))/7)*fade((y-(eye-16))/5)*fade(((eye-1.5)-y)/3.5)
+    for _ in range(2):
+        dot=(nx[a]*nx[b]).sum(1)
+        w_face=fade((dot-.18)/.63)
+        w_eye=fade((dot+.15)/.85)
+        eu=np.maximum(under_eye[a],under_eye[b])
+        weight=(w_face*(1.-eu)+w_eye*eu)[:,None]
+        avg=nx.copy()
+        np.add.at(avg,a,nx[b]*weight)
+        np.add.at(avg,b,nx[a]*weight)
+        avg/=np.maximum(np.linalg.norm(avg,axis=1)[:,None],1.e-7)
+        strength=np.clip(.34*face+.48*under_eye,0.,.78)[:,None]
+        nx+=(avg-nx)*strength
+        nx/=np.maximum(np.linalg.norm(nx,axis=1)[:,None],1.e-7)
     mesh.normals_split_custom_set_from_vertices(nx.tolist())
 
 
-def zones(mesh,src,eye,width,lip,depth):
+def zones(mesh,src,eye,width,lip,depth,cut):
     x,y,z=src.T
     front=fade((z-depth+38)/17)
     blush=np.exp(-((abs(x)-37)/20)**2-((y-eye+23)/14)**2)
     tip=np.exp(-(x/11)**2-((y-lip-22)/11)**2)
-    iris=1.-fade((np.hypot((abs(x)-width)/16,(y-eye)/6.4)-.55)/.58)
-    mouth=1.-fade((np.hypot(x/27,(y-lip-.0023*x*x)/8)-.55)/.63)
-    colors=np.column_stack([front*np.maximum(blush,tip*.48),front*iris,front*mouth,np.ones(len(src))])
+    ear=fade((abs(x)-54)/14)*fade((34-abs(y-eye+12))/16)*fade((z-depth+95)/22)*fade((depth-22-z)/22)
+    # Tightly restrict eye specular/coat to the palpebral fissure (not lower lid).
+    iris=1.-fade((np.hypot((abs(x)-width)/10.5,(y-eye)/3.6)-.45)/.52)
+    mouth=1.-fade((np.hypot(x/26,(y-lip-.0023*x*x)/7.4)-.52)/.60)
+    # Geometric skin domain: 1 on face/ears/throat, 0 on hair crown and back locks.
+    top_hair=fade((y-(eye+46+8*fade((46-abs(x))/18)))/18)
+    back_hair=fade((depth-70-z)/22)*(1.-ear)
+    skin_geom=np.clip((1.-top_hair)*(1.-back_hair),0.,1.)
+    warmth=np.maximum(front*np.maximum(blush,tip*.48),ear*.52)
+    colors=np.column_stack([warmth,front*iris,front*mouth,skin_geom])
     mask=mesh.color_attributes.new(name='Face zones',type='FLOAT_COLOR',domain='POINT')
     mask.data.foreach_set('color',colors.astype('f').ravel())
+    # Smoothly transition SSS weight down near the lower neck cut to match NeckJoin.
+    throat_fade=fade((cut+26-y)/22)
+    tf=mesh.attributes.new('Throat fade',type='FLOAT',domain='POINT')
+    tf.data.foreach_set('value',throat_fade.astype('f'))
     orbital=mesh.attributes.new('Orbital position',type='FLOAT_VECTOR',domain='POINT')
     axis=x-np.where(x>0,width,-width)
     offset=np.column_stack([axis,y-eye,0.*z])
@@ -352,7 +477,7 @@ def attach(role,rig,mobile,exporting,skin):
     mesh.polygons.foreach_set('use_smooth',np.ones(len(mesh.polygons),dtype=bool))
     ob=bpy.data.objects.new('HeadPR5',mesh)
     bpy.context.collection.objects.link(ob)
-    if not exporting: zones(mesh,src,eye,width,lip,depth)
+    if not exporting: zones(mesh,src,eye,width,lip,depth,cut)
     mesh.materials.append(shader(role,mobile,exporting))
     ob.parent=rig
     ob.modifiers.new('Facial deformation','ARMATURE').object=rig
@@ -435,12 +560,20 @@ def boundaries(ob):
     bm.free()
     return result
 
-def relax_collar(vs,faces,n,m):
-    """Distribute sharp turns over the two free rows, keeping both seams fixed."""
+def relax_collar(vs,faces,n,m,num_mid):
+    """Smooth intermediate transition rings without moving either stitched seam."""
     idx=np.array(faces)
     free=(np.arange(len(vs))>=n)&(np.arange(len(vs))<len(vs)-m)
-    # Push any folded patch out of the local tangent plane. Corrections
-    # move only the collar interpolants, never the face, hair or body.
+    # Build vertex adjacency for gentle Laplacian smoothing of free rows.
+    edges=np.vstack([idx[:,[0,1]],idx[:,[1,2]],idx[:,[2,0]]])
+    edges=np.vstack([edges,edges[:,::-1]])
+    count=np.bincount(edges[:,0],minlength=len(vs)).clip(1)[:,None]
+    for _ in range(28):
+        avg=np.zeros_like(vs)
+        np.add.at(avg,edges[:,0],vs[edges[:,1]])
+        avg/=count
+        vs[free]+=(avg[free]-vs[free])*.46
+    # Eliminate any folded or inverted patch while keeping both boundaries fixed.
     start=vs.copy()
     for _ in range(120):
         tri=vs[idx]
@@ -450,23 +583,24 @@ def relax_collar(vs,faces,n,m):
         spans=np.roll(tri,-1,axis=1)-np.roll(tri,1,axis=1)
         normal=np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])
         area=(normal*radial).sum(1)
-        goal=.000002*np.linalg.norm(spans,axis=2).max(1)
+        goal=.000004*np.linalg.norm(spans,axis=2).max(1)
         bad=area<goal
         if not np.any(bad):break
         selected=idx[bad]
         grad=np.cross(spans[bad],radial[bad,None,:])*free[selected,None]
         length=(grad**2).sum((1,2))
-        scale=.36*(goal[bad]-area[bad])/np.maximum(length,1.e-14)
+        scale=.38*(goal[bad]-area[bad])/np.maximum(length,1.e-14)
         step=scale[:,None,None]*grad
         correction=np.zeros_like(vs)
         np.add.at(correction,selected,step)
-        vs[:]=start+np.clip(vs+np.clip(correction,-.00016,.00016)-start,-.0028,.0028)
+        vs[:]=start+np.clip(vs+np.clip(correction,-.00025,.00025)-start,-.0045,.0045)
     return vs
 
 
 def graft_collar(ob,skin,rig,role,exporting):
     # Stitch matching positions and weights across the material split. A zipper
-    # triangulation permits the source and target loops to have different counts.
+    # triangulation connects bottom(n) to the first azimuth-matched ring(m),
+    # followed by regular quad-strips to top(m) for crease-free shading.
     def loop(obj,top):
         p=np.array([v.co[:] for v in obj.data.vertices])
         candidates=boundaries(obj)
@@ -514,75 +648,107 @@ def graft_collar(ob,skin,rig,role,exporting):
     bottom,bi,bt=loop(skin,False)
     top,ti,tt=loop(ob,True)
     assert top[:,2].min()>bottom[:,2].max()
+    align_dermis_material(role,ob,skin,float(top[:,2].mean()),exporting)
     n,m=len(bottom),len(top)
-    # Two transition rows reduce stretching when the head turns.
+    # Match bottom samples to top vertices by unwrapped azimuth around the neck
+    # axis so vertical ribs stay untwisted and avoid diagonal shadow creases.
+    axis_xy=.5*(bottom[:,:2].mean(0)+top[:,:2].mean(0))
+    def unwrapped_phase(pts):
+        ang=np.arctan2(pts[:,0]-axis_xy[0],-(pts[:,1]-axis_xy[1]))
+        u=np.unwrap(ang)
+        if u[-1]<u[0]: u=u[0]+(u[0]-u)
+        u=(u-u[0])/(2*math.pi)
+        return np.maximum.accumulate(np.clip(u,0.,1.))
+    b_ang=np.r_[unwrapped_phase(bottom),1.]
+    t_ang=unwrapped_phase(top)
+    low_matched=np.column_stack([np.interp(t_ang,b_ang,np.r_[v,v[0]]) for v in bottom.T])
+    ratios=(.20,.40,.60,.80)
     vertices=list(bottom)
     faces=[]
     rings=[(0,n,bt)]
-    for ratio in (.33,.67):
-        low=np.column_stack([np.interp(tt[:-1],bt,np.r_[v,v[0]]) for v in bottom.T])
-        row=low*(1-ratio)+top*ratio
-        row[:,0]*=.945
+    for ratio in ratios:
+        row=low_matched*(1-ratio)+top*ratio
         vertices.extend(row)
         rings.append((len(vertices)-m,m,tt))
     rings.append((len(vertices),m,tt))
     vertices.extend(top)
-    # Minimise new diagonal lengths and reject folded triangles where the
-    # two contours have very different spacing. Neither boundary is moved.
     vs=np.array(vertices)
-    for (a,na,ta),(b,nb,tb) in zip(rings,rings[1:]):
-        lo=vs[a+np.arange(na+1)%na][:,None,:]
-        hi=vs[b+np.arange(nb+1)%nb][None,:,:]
-        def cost(x,y,z):
-            normal=np.cross(y-x,z-x)
-            radial=(x+y+z)/3+[0,.03,0]
-            radial[:,:,2]=0
-            area=np.linalg.norm(normal,axis=-1)
-            dot=(normal*radial).sum(-1)/np.maximum(area*np.linalg.norm(radial,axis=-1),1.e-20)
-            diag=y-z
-            return (diag**2).sum(-1)*1.e6 + np.maximum(.14-dot,0)**2*1.e5
-        ca=cost(lo[:-1],lo[1:],hi)
-        cb=cost(hi[:,:-1],lo,hi[:,1:])
-        path=np.zeros((na+1,nb+1),dtype=bool)
-        score=np.zeros((na+1,nb+1))
-        for i in range(na+1):
-            for j in range(nb+1):
-                if not i and not j: continue
-                u=score[i-1,j]+ca[i-1,j] if i else np.inf
-                v=score[i,j-1]+cb[i,j-1] if j else np.inf
-                path[i,j]=u<=v
-                score[i,j]=min(u,v)
-        i,j=na,nb
-        while i or j:
-            if path[i,j]:
-                faces.append((a+i-1,a+i%na,b+j%nb))
-                i-=1
+    # Zipper only the first layer (bottom n -> first intermediate ring m).
+    a,na,_=rings[0]
+    b,nb,_=rings[1]
+    lo=vs[a+np.arange(na+1)%na][:,None,:]
+    hi=vs[b+np.arange(nb+1)%nb][None,:,:]
+    def cost(x,y,z):
+        normal=np.cross(y-x,z-x)
+        radial=(x+y+z)/3+[0,.03,0]
+        radial[:,:,2]=0
+        area=np.linalg.norm(normal,axis=-1)
+        dot=(normal*radial).sum(-1)/np.maximum(area*np.linalg.norm(radial,axis=-1),1.e-20)
+        diag=y-z
+        return (diag**2).sum(-1)*1.e6 + np.maximum(.18-dot,0)**2*1.e5
+    ca=cost(lo[:-1],lo[1:],hi)
+    cb=cost(hi[:,:-1],lo,hi[:,1:])
+    path=np.zeros((na+1,nb+1),dtype=bool)
+    score=np.zeros((na+1,nb+1))
+    for i in range(na+1):
+        for j in range(nb+1):
+            if not i and not j: continue
+            u=score[i-1,j]+ca[i-1,j] if i else np.inf
+            v=score[i,j-1]+cb[i,j-1] if j else np.inf
+            path[i,j]=u<=v
+            score[i,j]=min(u,v)
+    i,j=na,nb
+    while i or j:
+        if path[i,j]:
+            faces.append((a+i-1,a+i%na,b+j%nb))
+            i-=1
+        else:
+            faces.append((b+j-1,a+i%na,b+j%nb))
+            j-=1
+    # Regular quad strips for the upper layers (all rings have exact length m).
+    for (r0,_,_),(r1,_,_) in zip(rings[1:],rings[2:]):
+        for k in range(m):
+            kn=(k+1)%m
+            v00,v01,v10,v11=r0+k,r0+kn,r1+k,r1+kn
+            if np.linalg.norm(vs[v00]-vs[v11])<=np.linalg.norm(vs[v01]-vs[v10]):
+                faces.append((v00,v01,v11))
+                faces.append((v00,v11,v10))
             else:
-                faces.append((b+j-1,a+i%na,b+j%nb))
-                j-=1
-    vertices=relax_collar(np.array(vertices),faces,n,m).tolist()
+                faces.append((v00,v01,v10))
+                faces.append((v01,v11,v10))
+    vertices=relax_collar(np.array(vertices),faces,n,m,len(ratios)).tolist()
     mesh=bpy.data.meshes.new('NeckJoin')
     mesh.from_pydata(vertices,[],faces)
     mesh.update()
     mesh.polygons.foreach_set('use_smooth',np.ones(len(faces),dtype=bool))
-    # Regularize the throat shading without smoothing the fixed stitch rows.
+    # Derive smooth shading normals from the actual relaxed geometry so geometric
+    # and shading normals agree closely (eliminating Cycles shadow-terminator lines).
     vs=np.array(vertices)
-    ns=vs.copy()
-    ns[:,1]+=.029
-    ns[:,2]=-.009
-    ns/=np.maximum(1.e-7,np.linalg.norm(ns,axis=1)[:,None])
-    # Use the actual lower normals. Across the throat, blend towards a
-    # regular radial field; the unfiltered cut has jagged one-sided normals.
+    real_n=np.array([v.normal[:] for v in mesh.vertices])
+    eidx=np.empty(2*len(mesh.edges),dtype='i')
+    mesh.edges.foreach_get('vertices',eidx)
+    ea,eb=eidx.reshape(-1,2).T
+    for _ in range(3):
+        sm=real_n.copy()
+        np.add.at(sm,ea,real_n[eb])
+        np.add.at(sm,eb,real_n[ea])
+        real_n=sm/np.maximum(1.e-7,np.linalg.norm(sm,axis=1)[:,None])
+    ns=real_n.copy()
     ns[:n]=np.array([skin.data.vertices[i].normal[:] for i in bi])
-    field=ns[-m:].copy()
     head=ob.data
     head.update()
-    normal=np.array([v.normal[:] for v in head.vertices])
+    hnorm=np.array([v.normal[:] for v in head.vertices])
+    top_n=real_n[-m:].copy()
     for k,i in enumerate(ti):
-        if i!=-1: field[k]=normal[i]*.23+field[k]*.77
-    lower_normals=np.column_stack([np.interp(tt[:-1],bt,np.r_[v,v[0]]) for v in ns[:n].T])
-    for j,blend in enumerate([.33,.67,1.]):
-        ns[n+j*m:n+(j+1)*m]=lower_normals*(1-blend)+field*blend
+        if i!=-1: top_n[k]=hnorm[i]*.45+real_n[len(vs)-m+k]*.55
+    top_n/=np.maximum(1.e-7,np.linalg.norm(top_n,axis=1)[:,None])
+    ns[-m:]=top_n
+    # Gently blend interior rows near boundaries while keeping geometry-aligned normals.
+    lower_n=np.column_stack([np.interp(t_ang,b_ang,np.r_[v,v[0]]) for v in ns[:n].T])
+    for j,ratio in enumerate(ratios):
+        boundary_n=lower_n*(1-ratio)+top_n*ratio
+        sl=slice(n+j*m,n+(j+1)*m)
+        ns[sl]=real_n[sl]*.78+boundary_n*.22
     ns/=np.maximum(1.e-7,np.linalg.norm(ns,axis=1)[:,None])
     mesh.normals_split_custom_set_from_vertices(ns.tolist())
     # Reuse the exact same normals at the boundary on HeadPR5. Preserve the
@@ -592,7 +758,7 @@ def graft_collar(ob,skin,rig,role,exporting):
     indices=np.empty(len(head.loops),dtype='i')
     head.loops.foreach_get('vertex_index',indices)
     matched=ti>=0
-    seam=np.zeros_like(normal)
+    seam=np.zeros_like(hnorm)
     seam[ti[matched]]=ns[-m:][matched]
     boundary=np.isin(indices,ti[matched])
     split[boundary]=seam[indices[boundary]]
@@ -601,19 +767,37 @@ def graft_collar(ob,skin,rig,role,exporting):
     bpy.context.collection.objects.link(join)
     join.parent=rig
     join.modifiers.new('Cervical blend','ARMATURE').object=rig
-    # Sample the host's own skin atlas at the midline of the throat.
+    # Inherit Dermis exact boundary UV along the lower zig-zag seam so texture
+    # color is pixel-identical across the stitch, fading smoothly to throat center.
     mesh.materials.append(skin.active_material)
     uv=mesh.uv_layers.new()
-    uvs=np.array([[.378+v[0]*.13,.933+(top[0,2]-v[2])*.032] for v in vertices])
+    dm_uvs=np.empty(len(skin.data.loops)*2,dtype='f')
+    skin.data.uv_layers.active.data.foreach_get('uv',dm_uvs)
+    dm_uvs=dm_uvs.reshape(-1,2)
+    dm_vi=np.empty(len(skin.data.loops),dtype='i')
+    skin.data.loops.foreach_get('vertex_index',dm_vi)
+    v_to_uv={}
+    for vi_val,uv_val in zip(dm_vi,dm_uvs):
+        if vi_val not in v_to_uv: v_to_uv[int(vi_val)]=uv_val
+    bot_uv=np.array([v_to_uv.get(int(i),np.array([.378,.920])) for i in bi],dtype=float)
+    bot_uv_matched=np.column_stack([np.interp(t_ang,b_ang,np.r_[c,c[0]]) for c in bot_uv.T])
+    uv_center=np.median(bot_uv,axis=0)
+    top_uv=np.array([[uv_center[0]+v[0]*.04,uv_center[1]] for v in top],dtype=float)
+    uv_rows=[bot_uv]
+    for ratio in ratios:
+        uv_rows.append(bot_uv_matched*(1.-ratio)+top_uv*ratio)
+    uv_rows.append(top_uv)
+    uvs=np.vstack(uv_rows)
     uv.data.foreach_set('uv',uvs[[l.vertex_index for l in mesh.loops]].astype('f').ravel())
     def weights(i):
         return {skin.vertex_groups[g.group].name:g.weight for g in skin.data.vertices[i].groups
                 if skin.vertex_groups[g.group].name in rig.data.bones}
+    row_ratios=(*ratios,1.0)
     for k,pt in enumerate(vertices):
         if k<n: w=weights(bi[k])
         else:
             nearest=np.argmin(np.linalg.norm(bottom-pt,axis=1))
-            ratio=[.33,.67,1][(k-n)//m]
+            ratio=row_ratios[(k-n)//m]
             w={name:v*(1-ratio) for name,v in weights(bi[nearest]).items()}
             w['head']=w.get('head',0)+ratio
         for name,value in w.items():
@@ -624,12 +808,13 @@ def graft_collar(ob,skin,rig,role,exporting):
     # displacement onto the duplicated lower boundary and fade it to the skull.
     join.shape_key_add(name='Basis')
     delta=np.array([skin.data.shape_keys.key_blocks['Open'].data[i].co-skin.data.vertices[i].co for i in bi])
-    middle=np.column_stack([np.interp(tt[:-1],bt,np.r_[v,v[0]]) for v in delta.T])
+    middle=np.column_stack([np.interp(t_ang,b_ang,np.r_[v,v[0]]) for v in delta.T])
     shape=join.shape_key_add(name='Open')
-    motion=np.vstack((delta,.67*middle,.33*middle,np.zeros_like(top)))
+    motion=np.vstack([delta,*[(1.-r)*middle for r in ratios],np.zeros_like(top)])
     shape.data.foreach_set('co',(vs+motion).astype('f').ravel())
     shape.value=0.
-    # Blender's limit surface must interpolate the shared edge exactly.
+    # Keep NeckJoin un-subdivided so its custom split normals and exact seam
+    # vertices remain 100% airtight against HeadPR5 and Dermis.
     if not exporting:
         for mod in skin.modifiers:
             if mod.type=='SUBSURF':

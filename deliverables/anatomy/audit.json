@@ -11,8 +11,8 @@
     "simulated_frames": 5,
     "cloth_max_displacement_mm": 6.93,
     "eye_spacing_mm": 60.5,
-    "desktop_triangles": 155801,
-    "mobile_triangles": 103208
+    "desktop_triangles": 156201,
+    "mobile_triangles": 103608
   },
   {
     "name": "student-m",
@@ -26,8 +26,8 @@
     "simulated_frames": 5,
     "cloth_max_displacement_mm": 7.61,
     "eye_spacing_mm": 63.2,
-    "desktop_triangles": 157592,
-    "mobile_triangles": 86734
+    "desktop_triangles": 158040,
+    "mobile_triangles": 87182
   },
   {
     "name": "teacher-f",
@@ -41,8 +41,8 @@
     "simulated_frames": 5,
     "cloth_max_displacement_mm": 8.91,
     "eye_spacing_mm": 61.4,
-    "desktop_triangles": 166324,
-    "mobile_triangles": 82948
+    "desktop_triangles": 166596,
+    "mobile_triangles": 83220
   },
   {
     "name": "teacher-m",
@@ -56,7 +56,7 @@
     "simulated_frames": 5,
     "cloth_max_displacement_mm": 7.56,
     "eye_spacing_mm": 65.3,
-    "desktop_triangles": 235522,
-    "mobile_triangles": 97397
+    "desktop_triangles": 236006,
+    "mobile_triangles": 97881
   }
 ]
